@@ -15,6 +15,7 @@ import (
 )
 
 type contentModerationHandlerRepo struct {
+	service.ContentModerationRepository
 	body *service.ContentModerationLogRequestBody
 	err  error
 }
