@@ -417,18 +417,19 @@
           <template #cell-subscriptions="{ row }">
             <div
               v-if="row.subscriptions && row.subscriptions.length > 0"
-              class="flex flex-wrap gap-1.5"
+              class="flex max-w-64 flex-wrap gap-1.5"
             >
               <GroupBadge
                 v-for="sub in row.subscriptions"
                 :key="sub.id"
+                class="min-w-0 max-w-full whitespace-nowrap"
                 :name="sub.group?.name || ''"
                 :platform="sub.group?.platform"
                 :subscription-type="sub.group?.subscription_type"
                 :rate-multiplier="sub.group?.rate_multiplier"
                 :days-remaining="sub.expires_at ? getDaysRemaining(sub.expires_at) : null"
                 :remaining-text="sub.expires_at ? getRemainingText(sub.expires_at) : null"
-                :title="sub.expires_at ? formatDateTime(sub.expires_at) : ''"
+                :title="sub.expires_at ? `${sub.group?.name || ''}\n${formatDateTime(sub.expires_at)}` : sub.group?.name"
               />
             </div>
             <span
