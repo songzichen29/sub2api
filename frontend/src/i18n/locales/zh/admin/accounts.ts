@@ -1452,7 +1452,9 @@ export default {
       "todayTokens": "今日 Token",
       "todayCost": "今日费用",
       "usageTrend": "30天费用与请求趋势",
-      "noData": "该账号暂无使用数据"
+      "noData": "该账号暂无使用数据",
+      "upstreamErrors": "上游错误",
+      "totalUpstreamErrors": "30天上游错误"
     },
     "dataImportMultiHint": "支持选择多个 JSON 文件或包含 JSON 的 ZIP 压缩包（.json / .zip）",
     "dataImportFilesSelected": "已选择 {count} 个文件",
@@ -1688,7 +1690,8 @@ export default {
       "balanceLow": "余额不足",
       "noBalanceEndpoint": "该平台暂无余额查询接口",
       "resetSoon": "即将重置",
-      "windowMonthly": "月"
+      "windowMonthly": "月",
+      "schedulingThresholdCreateHint": "可选：为该账号覆盖平台级自动停调阈值（按上游原生窗口百分比）。不勾选则跟随系统设置。"
     },
     "accountSchedulingThresholdOverride": "账号自动停调阈值覆盖",
     "accountSchedulingThresholdOverrideHint": "仅对当前账号覆盖平台级自动停调阈值；关闭后使用平台设置。",

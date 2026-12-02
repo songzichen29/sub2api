@@ -506,7 +506,9 @@ export default {
     },
     "modelQueryPlaceholder": "Enter full model name",
     "requestedReasoningEffort": "Requested reasoning effort",
-    "exportRateLimited": "Too many requests, export will resume in {seconds} seconds"
+    "exportRateLimited": "Too many requests, export will resume in {seconds} seconds",
+    "responseModel": "Actual response model",
+    "statsUnavailable": "Usage statistics unavailable"
   },
   "monitorCommon": {
     "status": {

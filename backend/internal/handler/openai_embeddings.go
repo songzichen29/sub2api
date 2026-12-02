@@ -194,6 +194,10 @@ func (h *OpenAIGatewayHandler) Embeddings(c *gin.Context) {
 			return
 		}
 		account = finalAccount
+
+		if rejectSelectedAccountIfModerated(c, account.ID, accountReleaseFunc, h.openAISecurityAuditError) {
+			return
+		}
 		setOpsSelectedAccount(c, account.ID, account.Platform, account.Name)
 
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())

@@ -236,7 +236,9 @@ export default {
       "cacheWrite12hHint": "留空沿用通用缓存写入价，仅对上游报告的 OpenAI 12h 写入生效。",
       "cacheWrite12hPrice": "缓存写入（12h）",
       "cacheWrite12hPriceShort": "缓存写 12h",
-      "ultrafastMultiplier": "Ultra Fast 倍率"
+      "ultrafastMultiplier": "Ultra Fast 倍率",
+      "exposeResponseModel": "向用户显示实际模型",
+      "exposeResponseModelHint": "开启后，用户可在使用记录中看到请求模型与实际响应模型（不包含中间映射链）。"
     },
     "noGroupsSelected": "{platform} 平台未选择分组，请至少选择一个分组或禁用该平台",
     "emptyModelsInPricing": "{platform} 平台下有定价条目未添加模型，请添加模型或删除该条目",
@@ -522,7 +524,8 @@ export default {
       "block": "拦截",
       "keywordBlock": "关键词拦截",
       "cyberPolicy": "网络安全策略",
-      "error": "异常"
+      "error": "异常",
+      "imageSafety": "生图安全拒绝"
     },
     "moderationProtocol": "审核协议",
     "protocolOpenAI": "OpenAI Moderation",
@@ -546,7 +549,22 @@ export default {
     "typeSafeThresholds": "默认阈值与 OpenAI 一致，但两者分数含义不同。请结合实际审核结果调整各类别阈值。",
     "auditSource": "审计来源",
     "skippedImages": "未审图片：{count}",
-    "legacyAuditSource": "OpenAI（历史记录未保存审核模型版本）"
+    "legacyAuditSource": "OpenAI（历史记录未保存审核模型版本）",
+    "excludedAccounts": {
+      "title": "排除账户",
+      "hint": "按上方所选审计分组范围搜索并添加上游账户（含 OAuth 与 API Key 接入），命中这些账户的请求将全局最优先跳过内容审计。",
+      "searchPlaceholder": "输入账户名称或 #ID 模糊搜索可选账户...",
+      "selectGroupFirst": "请先在上方勾选至少一个审计分组后再搜索账户",
+      "scopeAllHint": "当前在全部分组范围内搜索上游账户",
+      "scopeSelectedHint": "当前在已勾选的 {count} 个审计分组范围内搜索上游账户",
+      "summaryNone": "未排除账户",
+      "summaryCount": "已排除 {count} 个账户",
+      "selectedCount": "已添加 {count} 个排除账户",
+      "clearAll": "清空全部",
+      "alreadyAdded": "已添加",
+      "noSearchResults": "未找到符合当前分组范围的账户",
+      "searchFailed": "搜索候选账户失败"
+    }
   },
   "channelMonitor": {
     "title": "渠道监控",

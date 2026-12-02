@@ -103,6 +103,7 @@ func (h *OpenAIGatewayHandler) GrokRealtime(c *gin.Context) {
 			continue
 		}
 		account = finalAccount
+
 		var credErr error
 		token, _, credErr = h.gatewayService.GetRequestCredential(c.Request.Context(), c, account)
 		if credErr != nil {
@@ -305,6 +306,10 @@ func (h *OpenAIGatewayHandler) GrokVoice(c *gin.Context, endpoint string) {
 			continue
 		}
 		account = finalAccount
+
+		if rejectSelectedAccountIfModerated(c, account.ID, release, h.openAISecurityAuditError) {
+			return
+		}
 		result, forwardErr := func() (*service.OpenAIForwardResult, error) {
 			defer release()
 			return h.gatewayService.ForwardGrokVoice(c.Request.Context(), c, account, endpoint, body, contentType)

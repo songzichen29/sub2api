@@ -20,7 +20,8 @@ func (h *GatewayHandler) checkContentModeration(c *gin.Context, reqLog *zap.Logg
 	if h == nil || h.contentModerationService == nil {
 		return nil
 	}
-	return runContentModeration(c, reqLog, h.contentModerationService, apiKey, subject, protocol, model, body)
+	input := buildContentModerationInput(c, h.contentModerationService, apiKey, subject, protocol, model, body)
+	return runContentModerationWithInput(c.Request.Context(), reqLog, h.contentModerationService, input)
 }
 
 func contentModerationStatus(decision *service.ContentModerationDecision) int {
@@ -49,26 +50,14 @@ func clientRequestedUsageFields(c *gin.Context, mapping service.ChannelMappingRe
 	return mapping.ToUsageFields(clientRequestedModel(c, fallbackModel), upstreamModel)
 }
 
-func runContentModeration(c *gin.Context, reqLog *zap.Logger, svc *service.ContentModerationService, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol string, model string, body []byte) *service.ContentModerationDecision {
-	if svc == nil || c == nil || c.Request == nil {
+func runContentModerationWithInput(ctx context.Context, reqLog *zap.Logger, svc *service.ContentModerationService, input service.ContentModerationCheckInput) *service.ContentModerationDecision {
+	if svc == nil || ctx == nil {
 		return nil
 	}
-	input := buildContentModerationInput(c, apiKey, subject, protocol, model, body)
-	binding := svc.NewAccountBinding(input.RequestID, input.APIKeyID)
-	input.AccountBinding = binding
-	c.Set(contentModerationAccountBinderKey, contentModerationAccountBinder(func(ctx context.Context, accountID int64, accountName string) {
-		svc.BindSelectedAccount(ctx, binding, accountID, accountName)
-	}))
-	if accountIDValue, exists := c.Get(opsAccountIDKey); exists {
-		if accountID, ok := accountIDValue.(int64); ok && accountID > 0 {
-			accountNameValue, _ := c.Get(opsAccountNameKey)
-			accountName, _ := accountNameValue.(string)
-			svc.BindSelectedAccount(c.Request.Context(), binding, accountID, accountName)
-		}
-	}
 	if reqLog != nil {
-		reqLog.Info("content_moderation.gateway_check_start",
+		reqLog.Debug("content_moderation.gateway_check_start",
 			zap.String("request_id", input.RequestID),
+			zap.Int64("account_id", input.AccountID),
 			zap.Int64("user_id", input.UserID),
 			zap.Int64("api_key_id", input.APIKeyID),
 			zap.String("api_key_name", input.APIKeyName),
@@ -78,10 +67,10 @@ func runContentModeration(c *gin.Context, reqLog *zap.Logger, svc *service.Conte
 			zap.String("provider", input.Provider),
 			zap.String("protocol", input.Protocol),
 			zap.String("model", input.Model),
-			zap.Int("body_bytes", len(body)),
+			zap.Int("body_bytes", len(input.Body)),
 		)
 	}
-	decision, err := svc.Check(c.Request.Context(), input)
+	decision, err := svc.Check(ctx, input)
 	if err != nil {
 		if reqLog != nil {
 			reqLog.Warn("content_moderation.check_failed", zap.Error(err))
@@ -89,8 +78,13 @@ func runContentModeration(c *gin.Context, reqLog *zap.Logger, svc *service.Conte
 		return nil
 	}
 	if reqLog != nil && decision != nil {
-		reqLog.Info("content_moderation.gateway_check_done",
+		logFn := reqLog.Debug
+		if decision.Blocked || decision.Flagged {
+			logFn = reqLog.Info
+		}
+		logFn("content_moderation.gateway_check_done",
 			zap.String("request_id", input.RequestID),
+			zap.Int64("account_id", input.AccountID),
 			zap.Bool("allowed", decision.Allowed),
 			zap.Bool("blocked", decision.Blocked),
 			zap.Bool("flagged", decision.Flagged),
@@ -103,7 +97,7 @@ func runContentModeration(c *gin.Context, reqLog *zap.Logger, svc *service.Conte
 	return decision
 }
 
-func buildContentModerationInput(c *gin.Context, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol string, model string, body []byte) service.ContentModerationCheckInput {
+func buildContentModerationInput(c *gin.Context, svc *service.ContentModerationService, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol string, model string, body []byte) service.ContentModerationCheckInput {
 	input := service.ContentModerationCheckInput{
 		RequestID: contentModerationRequestID(c.Request.Context()),
 		UserID:    subject.UserID,
@@ -135,6 +129,20 @@ func buildContentModerationInput(c *gin.Context, apiKey *service.APIKey, subject
 	}
 	if input.Endpoint == "" && c.Request != nil && c.Request.URL != nil {
 		input.Endpoint = c.Request.URL.Path
+	}
+	if svc != nil {
+		binding := svc.NewAccountBinding(input.RequestID, input.APIKeyID)
+		input.AccountBinding = binding
+		c.Set(contentModerationAccountBinderKey, contentModerationAccountBinder(func(ctx context.Context, accountID int64, accountName string) {
+			svc.BindSelectedAccount(ctx, binding, accountID, accountName)
+		}))
+		if accountIDValue, exists := c.Get(opsAccountIDKey); exists {
+			if accountID, ok := accountIDValue.(int64); ok && accountID > 0 {
+				accountNameValue, _ := c.Get(opsAccountNameKey)
+				accountName, _ := accountNameValue.(string)
+				svc.BindSelectedAccount(c.Request.Context(), binding, accountID, accountName)
+			}
+		}
 	}
 	return input
 }

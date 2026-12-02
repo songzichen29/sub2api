@@ -227,7 +227,10 @@ export default {
     "fallbackNone": "No fallback",
     "fallbackProxy": "Backup proxy",
     "fallbackDirect": "Direct connection",
-    "backupProxy": "Backup proxy"
+    "backupProxy": "Backup proxy",
+    "selectorAccountCount": "{count} account | {count} accounts",
+    "selectorAccountCountTitle": "Accounts currently using this proxy",
+    "lastCheckedAt": "Checked {time}"
   },
   "redeem": {
     "title": "Redeem Code Management",
@@ -589,6 +592,7 @@ export default {
     "clickToViewAccount": "Click to jump to account management for this account",
     "failedToLoadAccount": "Failed to load account info",
     "longContext": "Long context",
-    "longContextPricingTooltip": "Long-context pricing was applied. Input and output rates depend on the pricing tier, not a uniform multiplier."
+    "longContextPricingTooltip": "Long-context pricing was applied. Input and output rates depend on the pricing tier, not a uniform multiplier.",
+    "username": "Username"
   }
 }

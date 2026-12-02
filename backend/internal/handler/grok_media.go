@@ -378,6 +378,10 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			return
 		}
 		account = finalAccount
+
+		if rejectSelectedAccountIfModerated(c, account.ID, accountReleaseFunc, h.openAISecurityAuditError) {
+			return
+		}
 		if endpoint.IsGenerationRequest() {
 			eligible, eligibilityReason, eligibilityErr := h.ensureGrokMediaAccountEligibility(requestCtx, account)
 			if !eligible {

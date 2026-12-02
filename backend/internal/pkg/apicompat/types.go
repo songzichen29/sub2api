@@ -115,7 +115,7 @@ func (b AnthropicContentBlock) MarshalJSON() ([]byte, error) {
 // blocks. Images use base64 sources; documents can also reference a file_id or
 // URL depending on upstream support.
 type AnthropicImageSource struct {
-	Type      string `json:"type"` // "base64"
+	Type      string `json:"type"` // "base64", "url" or "file"
 	MediaType string `json:"media_type,omitempty"`
 	Data      string `json:"data,omitempty"`
 	FileID    string `json:"file_id,omitempty"`
@@ -209,6 +209,11 @@ type AnthropicCacheCreation struct {
 	Ephemeral1hInputTokens *int `json:"ephemeral_1h_input_tokens,omitempty"`
 }
 
+// AnthropicOutputTokensDetails is Anthropic's usage.output_tokens_details.
+type AnthropicOutputTokensDetails struct {
+	ThinkingTokens int `json:"thinking_tokens"`
+}
+
 // AnthropicUsage holds token counts in Anthropic format.
 type AnthropicUsage struct {
 	InputTokens              int                     `json:"input_tokens"`
@@ -216,6 +221,9 @@ type AnthropicUsage struct {
 	CacheCreationInputTokens int                     `json:"cache_creation_input_tokens"`
 	CacheReadInputTokens     int                     `json:"cache_read_input_tokens"`
 	CacheCreation            *AnthropicCacheCreation `json:"cache_creation,omitempty"`
+	// OutputTokensDetails breaks output_tokens down. thinking_tokens is a
+	// subset of output_tokens, which stays the billed total.
+	OutputTokensDetails *AnthropicOutputTokensDetails `json:"output_tokens_details,omitempty"`
 	// Anthropic-compatible providers can also expose their native OpenAI-style
 	// total/cache fields. Preserve them so callers can normalize provider totals
 	// into Anthropic's mutually-exclusive billing buckets.
@@ -397,13 +405,20 @@ func (i *ResponsesInputItem) UnmarshalJSON(data []byte) error {
 	type alias ResponsesInputItem
 	var wire struct {
 		*alias
-		Output json.RawMessage `json:"output"`
+		Arguments json.RawMessage `json:"arguments"`
+		Output    json.RawMessage `json:"output"`
 	}
 
 	*i = ResponsesInputItem{}
 	wire.alias = (*alias)(i)
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
+	}
+
+	if args := bytes.TrimSpace(wire.Arguments); len(args) > 0 && !bytes.Equal(args, []byte("null")) {
+		if err := json.Unmarshal(args, &i.Arguments); err != nil {
+			i.Arguments = string(args)
+		}
 	}
 
 	output := bytes.TrimSpace(wire.Output)

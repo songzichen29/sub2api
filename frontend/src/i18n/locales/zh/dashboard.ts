@@ -506,7 +506,9 @@ export default {
     },
     "modelQueryPlaceholder": "输入完整模型名",
     "requestedReasoningEffort": "请求推理强度",
-    "exportRateLimited": "请求过于频繁，{seconds} 秒后自动继续导出"
+    "exportRateLimited": "请求过于频繁，{seconds} 秒后自动继续导出",
+    "responseModel": "实际响应模型",
+    "statsUnavailable": "用量统计暂不可用"
   },
   "monitorCommon": {
     "status": {

@@ -1349,7 +1349,9 @@ export default {
       "todayTokens": "Today Tokens",
       "todayCost": "Today Cost",
       "usageTrend": "30-Day Cost & Request Trend",
-      "noData": "No usage data available for this account"
+      "noData": "No usage data available for this account",
+      "upstreamErrors": "Upstream Errors",
+      "totalUpstreamErrors": "30-Day Upstream Errors"
     },
     "usageWindow": {
       "used": "Used",
@@ -1688,7 +1690,8 @@ export default {
       "balanceLow": "Insufficient balance",
       "noBalanceEndpoint": "This platform has no balance query endpoint",
       "resetSoon": "reset soon",
-      "windowMonthly": "30d"
+      "windowMonthly": "30d",
+      "schedulingThresholdCreateHint": "Optional: override the platform auto-pause threshold for this account (upstream usage-window percent). Leave unchecked to follow the system setting."
     },
     "accountSchedulingThresholdOverride": "Account Auto-Pause Threshold Override",
     "accountSchedulingThresholdOverrideHint": "Override the platform auto-pause threshold for this account only. Disable to use platform settings.",

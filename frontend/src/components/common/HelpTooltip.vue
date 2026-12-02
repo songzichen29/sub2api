@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useTemplateRef, nextTick, useId } from 'vue'
+import { getTooltipPosition } from '@/utils/floatingPanel'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -18,7 +19,9 @@ const show = ref(false)
 const triggerRef = useTemplateRef<HTMLElement>('trigger')
 const tooltipRef = useTemplateRef<HTMLElement>('tooltip')
 const tooltipStyle = ref({ top: '0px', left: '0px' })
-const above = ref(true)
+// 上方放不下时翻到图标下方；箭头始终对准图标中心
+const placeBelow = ref(false)
+const arrowLeft = ref('50%')
 
 function openTooltip() {
   show.value = true
@@ -92,16 +95,19 @@ function onViewportChange() {
 
 function updatePosition() {
   const el = triggerRef.value
-  if (!el) return
+  const tip = tooltipRef.value
+  if (!el || !tip) return
   const rect = el.getBoundingClientRect()
-  const width = tooltipRef.value!.offsetWidth
-  const height = tooltipRef.value!.offsetHeight
-  const center = rect.left + rect.width / 2
-  above.value = rect.top >= height + 8
-  tooltipStyle.value = {
-    top: `${above.value ? rect.top - height - 8 : Math.min(rect.bottom + 8, window.innerHeight - height - 8)}px`,
-    left: `${Math.max(width / 2 + 8, Math.min(window.innerWidth - width / 2 - 8, center))}px`,
-  }
+  const { width, height } = tip.getBoundingClientRect()
+  const { left, top } = getTooltipPosition(
+    rect,
+    { width, height },
+    document.documentElement.clientWidth || window.innerWidth,
+    window.innerHeight
+  )
+  placeBelow.value = top >= rect.bottom
+  arrowLeft.value = `${rect.left + rect.width / 2 - left}px`
+  tooltipStyle.value = { top: `${top}px`, left: `${left}px` }
 }
 
 onMounted(() => {
@@ -156,15 +162,15 @@ onBeforeUnmount(() => {
 
     <!-- Teleport to body to escape modal overflow clipping -->
     <Teleport to="body">
-      <!-- before: 伪元素向下延伸一段透明区域，盖住提示框与触发图标之间的空隙，让指针能连续移入提示框。 -->
+      <!-- before: 伪元素朝触发图标延伸一段透明区域，盖住提示框与图标之间的空隙，让指针能连续移入提示框。 -->
       <div
         ref="tooltip"
         v-show="show"
         role="tooltip"
         :id="tooltipId"
         :class="[
-          'fixed z-[99999] max-w-[calc(100vw-16px)] -translate-x-1/2 rounded-md bg-gray-900 p-3 text-sm leading-relaxed text-white shadow-sm ring-1 ring-white/10 selection:bg-primary-200 selection:text-gray-900 before:absolute before:inset-x-0 before:h-3 dark:bg-gray-800 dark:selection:bg-primary-200 dark:selection:text-gray-900',
-          above ? 'before:top-full' : 'before:bottom-full',
+          'fixed z-[99999] max-w-[calc(100vw-16px)] rounded-md bg-gray-900 p-3 text-sm leading-relaxed text-white shadow-sm ring-1 ring-white/10 selection:bg-primary-200 selection:text-gray-900 before:absolute before:inset-x-0 before:h-3 dark:bg-gray-800 dark:selection:bg-primary-200 dark:selection:text-gray-900',
+          placeBelow ? 'before:bottom-full' : 'before:top-full',
           props.widthClass,
         ]"
         :style="tooltipStyle"
@@ -183,7 +189,10 @@ onBeforeUnmount(() => {
           </svg>
         </button>
         <div class="max-h-[calc(100dvh-56px)] overflow-auto break-words"><slot>{{ content }}</slot></div>
-        <div class="absolute left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-gray-900 dark:bg-gray-800" :class="above ? '-bottom-1' : '-top-1'"></div>
+        <div
+          :class="['absolute h-2 w-2 -translate-x-1/2 rotate-45 bg-gray-900 dark:bg-gray-800', placeBelow ? '-top-1' : '-bottom-1']"
+          :style="{ left: arrowLeft }"
+        ></div>
       </div>
     </Teleport>
   </div>

@@ -227,7 +227,10 @@ export default {
     "fallbackNone": "不回退",
     "fallbackProxy": "指定备用代理",
     "fallbackDirect": "回退直连",
-    "backupProxy": "备用代理"
+    "backupProxy": "备用代理",
+    "selectorAccountCount": "{count} 个账号",
+    "selectorAccountCountTitle": "当前绑定此代理的账号数",
+    "lastCheckedAt": "检测于 {time}"
   },
   "redeem": {
     "title": "兑换码管理",
@@ -589,6 +592,7 @@ export default {
     "clickToViewAccount": "点击跳转到账号管理查看该账号",
     "failedToLoadAccount": "加载账号信息失败",
     "longContext": "长上下文",
-    "longContextPricingTooltip": "已应用长上下文计费。输入和输出费率取决于定价档位，并非统一倍率。"
+    "longContextPricingTooltip": "已应用长上下文计费。输入和输出费率取决于定价档位，并非统一倍率。",
+    "username": "用户名"
   }
 }

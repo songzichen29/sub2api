@@ -250,6 +250,10 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 			return
 		}
 		account = finalAccount
+
+		if rejectSelectedAccountIfModerated(c, account.ID, accountReleaseFunc, h.openAISecurityAuditError) {
+			return
+		}
 		previousSessionHash := sessionHash
 		sessionHash = ensureOpenAIPoolModeSessionHash(sessionHash, account)
 		if sessionHash != previousSessionHash {

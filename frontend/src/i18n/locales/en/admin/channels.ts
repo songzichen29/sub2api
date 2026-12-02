@@ -236,7 +236,9 @@ export default {
       "cacheWrite12hHint": "Leave empty to use the generic cache-write price. Applies only to reported OpenAI 12h writes.",
       "cacheWrite12hPrice": "Cache Write (12h)",
       "cacheWrite12hPriceShort": "Cache W 12h",
-      "ultrafastMultiplier": "Ultrafast Multiplier"
+      "ultrafastMultiplier": "Ultrafast Multiplier",
+      "exposeResponseModel": "Show Actual Model to Users",
+      "exposeResponseModelHint": "When enabled, users can see both the requested model and the actual response model in their usage records (the intermediate mapping chain stays hidden)."
     },
     "noGroupsSelected": "No group selected for {platform}. Select at least one group or disable this platform.",
     "emptyModelsInPricing": "{platform} has pricing entries without models. Add models or remove those entries.",
@@ -522,7 +524,8 @@ export default {
       "block": "Blocked",
       "keywordBlock": "Keyword Blocked",
       "cyberPolicy": "Cyber policy",
-      "error": "Error"
+      "error": "Error",
+      "imageSafety": "Image safety rejection"
     },
     "moderationProtocol": "Moderation Protocol",
     "protocolOpenAI": "OpenAI Moderation",
@@ -546,7 +549,22 @@ export default {
     "typeSafeThresholds": "Default thresholds match OpenAI, but the scores are not interchangeable. Adjust each category using actual audit results.",
     "auditSource": "Audit source",
     "skippedImages": "Unaudited images: {count}",
-    "legacyAuditSource": "OpenAI (audit model version not recorded)"
+    "legacyAuditSource": "OpenAI (audit model version not recorded)",
+    "excludedAccounts": {
+      "title": "Excluded accounts",
+      "hint": "Search and add upstream accounts (both OAuth and API Key) within the selected audit groups; requests routed to these accounts skip content moderation with highest priority.",
+      "searchPlaceholder": "Search accounts by name or #ID...",
+      "selectGroupFirst": "Select at least one audit group above before searching accounts",
+      "scopeAllHint": "Searching upstream accounts across all groups",
+      "scopeSelectedHint": "Searching upstream accounts within {count} selected audit groups",
+      "summaryNone": "No excluded accounts",
+      "summaryCount": "Excludes {count} accounts",
+      "selectedCount": "{count} excluded accounts added",
+      "clearAll": "Clear all",
+      "alreadyAdded": "Added",
+      "noSearchResults": "No matching accounts found in the selected group scope",
+      "searchFailed": "Failed to search candidate accounts"
+    }
   },
   "channelMonitor": {
     "title": "Channel Monitor",
