@@ -73,7 +73,9 @@ export default {
     "dataExportFailed": "Failed to export data",
     "copyProxyUrl": "Copy Proxy URL",
     "urlCopied": "Proxy URL copied",
-    "searchProxies": "Search proxies...",
+    "searchProxies": "Search proxy name or IP...",
+    "selectorAccountCount": "{count} account | {count} accounts",
+    "selectorAccountCountTitle": "Accounts currently using this proxy",
     "allProtocols": "All Protocols",
     "allStatus": "All Status",
     "protocols": {
@@ -121,6 +123,7 @@ export default {
     "batchTest": "Test All Proxies",
     "testFailed": "Failed",
     "latencyFailed": "Connection failed",
+    "lastCheckedAt": "Checked {time}",
     "batchTestEmpty": "No proxies available for testing",
     "batchTestDone": "Batch test completed for {count} proxies",
     "batchTestFailed": "Batch test failed",
@@ -227,10 +230,7 @@ export default {
     "fallbackNone": "No fallback",
     "fallbackProxy": "Backup proxy",
     "fallbackDirect": "Direct connection",
-    "backupProxy": "Backup proxy",
-    "selectorAccountCount": "{count} account | {count} accounts",
-    "selectorAccountCountTitle": "Accounts currently using this proxy",
-    "lastCheckedAt": "Checked {time}"
+    "backupProxy": "Backup proxy"
   },
   "redeem": {
     "title": "Redeem Code Management",

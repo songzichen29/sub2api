@@ -509,6 +509,32 @@ export default {
     "title": "User Management",
     "description": "Manage users and their permissions",
     "createUser": "Create User",
+    "bulkDelete": {
+      "action": "Delete selected ({count})",
+      "title": "Delete selected users",
+      "confirm": "Delete the {count} selected users? This action cannot be undone. Administrator accounts cannot be deleted.",
+      "success": "Deleted {count} users",
+      "failed": "Failed to delete {count} users. They remain selected for retry."
+    },
+    "bulkLimits": {
+      "action": "Edit limits ({count})",
+      "title": "Bulk Edit User Limits",
+      "selectedCount": "{count} users selected",
+      "selectUser": "Select user {email}",
+      "enableConcurrency": "Enable concurrency update",
+      "enableRPMLimit": "Enable RPM limit update",
+      "unlimited": "0 means unlimited",
+      "nonNegativeInteger": "Values must be non-negative integers.",
+      "selectionLimit": "Select no more than {max} users.",
+      "applying": "Applying...",
+      "apply": "Apply changes",
+      "concurrencyValue": "Concurrency: {value}",
+      "rpmUnlimitedValue": "RPM: unlimited",
+      "rpmValue": "RPM: {value}",
+      "confirm": "Apply {fields} to {count} selected users?",
+      "success": "Updated limits for {count} users",
+      "failed": "Failed to update user limits"
+    },
     "editUser": "Edit User",
     "deleteUser": "Delete User",
     "deleteConfirmMessage": "Are you sure you want to delete user '{email}'? This action cannot be undone.",
@@ -548,6 +574,7 @@ export default {
     "leaveEmptyToKeep": "Leave empty to keep current password",
     "generatePassword": "Generate random password",
     "copyPassword": "Copy password",
+    "passwordCopied": "Password copied",
     "creating": "Creating...",
     "updating": "Updating...",
     "form": {
@@ -603,7 +630,6 @@ export default {
     "today": "Today",
     "total": "Last 30d",
     "sortBy": "Sort By",
-    "sortCurrentPageOnly": "Sorts current page only",
     "noSubscription": "No subscription",
     "publicGroupCount": "+{count} public",
     "exclusiveLabel": "exclusive",
@@ -638,9 +664,7 @@ export default {
     "failedToToggle": "Failed to update user status",
     "failedToLoadApiKeys": "Failed to load user API keys",
     "emailRequired": "Please enter email",
-    "concurrencyMin": "Concurrency must be at least 1",
-    "soraStorageQuota": "Sora Storage Quota",
-    "soraStorageQuotaHint": "In GB, 0 means use group or system default quota",
+    "concurrencyNonNegative": "Concurrency cannot be negative; 0 = unlimited",
     "amountRequired": "Please enter a valid amount",
     "insufficientBalance": "Insufficient balance",
     "adjustBalance": "Adjust Balance",
@@ -671,6 +695,9 @@ export default {
     "groupConfigHint": "Configure custom rate multipliers for user {email} (overrides group defaults)",
     "exclusiveGroups": "Exclusive Groups",
     "publicGroups": "Public Groups (Default Available)",
+    "restrictPublicGroups": "Restrict accessible public groups",
+    "restrictPublicGroupsHint": "When on, this user may only use the public groups checked below. When off, every public group stays available.",
+    "publicGroupsRestricted": "Public Groups (Restricted)",
     "defaultRate": "Default Rate",
     "customRate": "Custom Rate",
     "useDefaultRate": "Use Default",
@@ -684,25 +711,6 @@ export default {
     "replaceGroupSuccess": "Group replaced successfully, {count} key(s) migrated",
     "selectNewGroup": "Select target group",
     "noOtherGroups": "No other exclusive groups available",
-    "bulkLimits": {
-      "action": "Edit limits ({count})",
-      "title": "Bulk Edit User Limits",
-      "selectedCount": "{count} users selected",
-      "selectUser": "Select user {email}",
-      "enableConcurrency": "Enable concurrency update",
-      "enableRPMLimit": "Enable RPM limit update",
-      "unlimited": "0 means unlimited",
-      "nonNegativeInteger": "Values must be non-negative integers.",
-      "selectionLimit": "Select no more than {max} users.",
-      "applying": "Applying...",
-      "apply": "Apply changes",
-      "concurrencyValue": "Concurrency: {value}",
-      "rpmUnlimitedValue": "RPM: unlimited",
-      "rpmValue": "RPM: {value}",
-      "confirm": "Apply {fields} to {count} selected users?",
-      "success": "Updated limits for {count} users",
-      "failed": "Failed to update user limits"
-    },
     "deposit": "Deposit",
     "withdraw": "Withdraw",
     "depositAmount": "Deposit Amount",
@@ -845,7 +853,9 @@ export default {
       "subscriptionWarning": "This user has an active subscription. Platform quotas only apply to balance (standard) mode requests; subscription mode requests are not subject to these limits.",
       "invalidNumber": "The following fields contain invalid numbers. Please fix them before saving: {fields}"
     },
-    "passwordCopied": "Password copied",
+    "concurrencyMin": "Concurrency must be at least 1",
+    "soraStorageQuota": "Sora Storage Quota",
+    "soraStorageQuotaHint": "In GB, 0 means use group or system default quota",
     "viewUsageRecords": "View this user's usage records for today",
     "promoteToAdmin": "Promote to Admin",
     "promoteConfirm": "Are you sure you want to promote '{email}' to administrator? This user will receive full admin permissions.",
@@ -855,33 +865,19 @@ export default {
     "subscriptionsTitle": "User Subscriptions",
     "noSubscriptionsForUser": "This user has no subscriptions",
     "failedToLoadSubscriptions": "Failed to load user subscriptions",
-    "concurrencyNonNegative": "Concurrency cannot be negative; 0 = unlimited",
-    "restrictPublicGroups": "Restrict accessible public groups",
-    "restrictPublicGroupsHint": "When on, this user may only use the public groups checked below. When off, every public group stays available.",
-    "publicGroupsRestricted": "Public Groups (Restricted)",
-    "bulkDelete": {
-      "action": "Delete selected ({count})",
-      "title": "Delete selected users",
-      "confirm": "Delete the {count} selected users? This action cannot be undone. Administrator accounts cannot be deleted.",
-      "success": "Deleted {count} users",
-      "failed": "Failed to delete {count} users. They remain selected for retry."
-    }
+    "sortAllMatchingUsers": "Sorts all matching users"
   },
   "groups": {
-    "operations": {
-      "concurrency": "Concurrent requests per user in this group",
-      "concurrencyHint": "0 adds no limit. A user's keys share this limit and remain subject to the global user limit.",
-      "fallback": "Borrow accounts when this group is unavailable",
-      "fallbackHint": "Try once after this group has no available accounts. Keep this group's pricing and subscription. Saturation and infrastructure errors do not trigger fallback.",
-      "disabled": "Disabled",
-      "reload": "Unable to load groups. Click to retry."
-    },
     "title": "Group Management",
     "description": "Manage API key groups and rate multipliers",
     "searchGroups": "Search groups...",
     "createGroup": "Create Group",
     "editGroup": "Edit Group",
     "deleteGroup": "Delete Group",
+    "duplicate": "Duplicate",
+    "duplicating": "Duplicating...",
+    "duplicateSuccess": "Group duplicated as \"{name}\"",
+    "duplicateFailed": "Failed to duplicate group",
     "sortOrder": "Sort",
     "columnSettings": "Column Settings",
     "sortOrderHint": "Drag groups to adjust display order, groups at the top will be displayed first",
@@ -998,6 +994,12 @@ export default {
       "yes": "Yes",
       "no": "No"
     },
+    "i18nField": {
+      "default": "Default",
+      "add": "Add {language} version",
+      "edit": "Edit {language} version",
+      "placeholder": "{language} version; leave empty to show the default text"
+    },
     "enterGroupName": "Enter group name",
     "optionalDescription": "Optional description",
     "platformHint": "Select the platform this group is associated with",
@@ -1026,10 +1028,6 @@ export default {
     "groupCreated": "Group created successfully",
     "groupUpdated": "Group updated successfully",
     "groupDeleted": "Group deleted successfully",
-    "duplicating": "Duplicating...",
-    "duplicate": "Duplicate",
-    "duplicateSuccess": "Group duplicated as \"{name}\"",
-    "duplicateFailed": "Failed to duplicate group",
     "failedToLoad": "Failed to load groups",
     "failedToCreate": "Failed to create group",
     "failedToUpdate": "Failed to update group",
@@ -1069,13 +1067,14 @@ export default {
       "gemini": "Gemini",
       "antigravity": "Antigravity",
       "grok": "Grok",
-      "composite": "Composite",
       "kimi": "Kimi",
       "zhipu": "Zhipu GLM",
       "deepseek": "DeepSeek",
       "minimax": "MiniMax",
       "opencode_go": "OpenCode",
-      "typesafe": "TypeSafe / Jev"
+      "typesafe": "TypeSafe / Jev",
+      "ollama_cloud": "Ollama Cloud",
+      "composite": "Composite"
     },
     "deleteConfirm": "Are you sure you want to delete '{name}'? All associated API keys will no longer belong to any group.",
     "deleteConfirmSubscription": "Are you sure you want to delete subscription group '{name}'? This will invalidate all API keys bound to this subscription and delete all related subscription records. This action cannot be undone.",
@@ -1115,6 +1114,38 @@ export default {
       "finalPricePreview": "Final per-image price preview",
       "notConfigured": "Not configured"
     },
+    "videoPricing": {
+      "title": "Video Generation Pricing",
+      "description": "Configure Grok video generation prices in USD per second of output video. Leave empty to use the default per-second rates (grok-imagine-video: $0.05/s 480p, $0.07/s 720p; video-1.5: $0.08/s 480p, $0.14/s 720p, $0.25/s 1080p).",
+      "independentMultiplier": "Use independent video multiplier",
+      "videoMultiplier": "Video multiplier",
+      "modeHint": "Videos are billed per second: per-second price × duration (1-15s, default 8s). By default the current effective group multiplier applies; independent mode uses the video multiplier instead.",
+      "finalPricePreview": "Final per-second price preview",
+      "notConfigured": "Not configured",
+      "modelOverridesTitle": "Per-model video price overrides",
+      "modelOverridesDescription": "Each populated cell overrides the flat resolution price for that model family. Preview and legacy aliases for video-1.5 use the same family; empty cells fall back to the flat resolution price."
+    },
+    "explicitPricing": {
+      "title": "Grok Search & Voice Pricing",
+      "description": "Optional per-group prices for web_search (per 1k calls) and Voice realtime / TTS / STT (USD). Leave empty if unused.",
+      "searchPricePer1k": "Search price per 1k calls (USD)",
+      "pricePlaceholder": "optional"
+    },
+    "modelPricing": {
+      "title": "Per-model group pricing",
+      "description": "Overrides channel and built-in prices for matching models. Long-context tiers come from official presets — do not enter custom intervals. Use per-request tiers such as realtime, tts, and stt for audio.",
+      "longContext": "Enable long-context tier pricing",
+      "longContextHint": "When checked, channel intervals or official preset tiers apply. Otherwise the first tier is used unless the account explicitly enables long-context billing.",
+      "add": "Add model price"
+    },
+    "voicePricing": {
+      "title": "Grok Voice Pricing",
+      "description": "Optional per-group prices for Voice realtime / TTS / STT (USD). Leave empty to leave unpriced.",
+      "audioRealtimePerMin": "Realtime price per minute (USD)",
+      "audioTtsPerMillionChars": "TTS price per million chars (USD)",
+      "audioSttPerHour": "STT price per hour (USD)",
+      "pricePlaceholder": "optional"
+    },
     "webSearchPricing": {
       "title": "Codex Web Search Pricing",
       "pricePerCall": "Price per search call (USD)",
@@ -1127,6 +1158,18 @@ export default {
       "peakEnd": "Peak end",
       "peakMultiplier": "Peak multiplier",
       "multiplierHint": "Applies to token billing multiplier; image tokens in token billing are also affected. 0 means peak token requests are billed at 0x."
+    },
+    "profitControl": {
+      "enable": "Enable profit control",
+      "enabledHint": "Scheduling only admits accounts whose account multiplier ≤ the request's effective downstream multiplier × (1 − min margin − safety buffer). Account multipliers may be maintained manually or synchronized from probes; existing ordering, stickiness and breakers keep working among qualified accounts. Image/video scheduling is not covered yet.",
+      "disabledHint": "When disabled, scheduling does no profit filtering: accounts whose account multiplier exceeds the downstream multiplier can still be selected, which may produce loss-making requests.",
+      "minMargin": "Min gross margin (%)",
+      "minMarginHint": "Percent input, e.g. 30 means 30%; stored as a decimal on the backend",
+      "safetyBuffer": "Safety buffer (%)",
+      "safetyBufferHint": "Added to min margin and deducted from the downstream multiplier; defaults to 0",
+      "marginRangeError": "Min gross margin must be between 0 and 99.99",
+      "bufferRangeError": "Safety buffer must be between 0 and 99.99",
+      "sumTooHigh": "Min gross margin plus safety buffer must be less than 100%, otherwise every account would be excluded"
     },
     "modelAllowlist": {
       "title": "Model Allowlist",
@@ -1161,14 +1204,58 @@ export default {
       "keepHiddenAutoModes": "Keep upstream-hidden Codex automatic modes",
       "keepHiddenAutoModesHint": "Keep automatic modes such as codex-auto-review that upstream already hides from the model picker instead of removing them. Codex then reviews approvals with its dedicated reviewer model, and an otherwise unchanged upstream manifest keeps its ETag. Off by default."
     },
-    "openaiFast": {
-      "title": "OpenAI Fast mode",
-      "force": "Force Fast (priority)",
-      "hint": "Forces service_tier=priority on OpenAI requests in this group. The global Fast/Flex policy can still filter or block it. New requests update immediately after saving; existing WebSocket sessions must reconnect.",
-      "forceUltrafast": "Force Ultra Fast (ultrafast)",
-      "ultrafastHint": "Forces Ultra Fast (service_tier=ultrafast) on supported models. Pro 200 includes GPT-6.2 Sol Ultrafast. Pro 500 includes both Sol and Astra Ultrafast. Other subscriptions use the tiers advertised by their account. If unavailable, Force Fast takes precedence over the client tier. GPT-6.2 Sol and Astra cost 3× Standard through February 28, 2027 (Pacific time), then 6×. GPT-6 Astra and GPT-6.1 Sol cost 6×. Free Fast excludes Ultra Fast.",
-      "free": "Free Fast",
-      "freeHint": "Fast requests in this group still use the priority tier, but customers are charged the equivalent Standard price."
+    "compositeRoutes": {
+      "action": "Routes",
+      "title": "Composite Routes",
+      "titleWithGroup": "Composite Routes: {name}",
+      "routes": "Saved Routes",
+      "empty": "No composite routes configured",
+      "publicModel": "Public Model",
+      "target": "Target",
+      "scope": "Scope",
+      "priority": "Priority",
+      "addRoute": "Add Route",
+      "editRoute": "Edit Route",
+      "matchType": "Match",
+      "endpoint": "Endpoint",
+      "targetPlatform": "Target Platform",
+      "candidatePlatforms": "Candidate Platforms",
+      "upstreamModel": "Upstream Model",
+      "upstreamModelHint": "Leave empty to pass the original requested model through: under prefix match each matched model forwards verbatim (e.g. deepseek-v4-flash and deepseek-v4-pro each forwarded as-is); set a value to forward every matched request to that fixed model.",
+      "notes": "Notes",
+      "enabled": "Enabled",
+      "preview": "Preview",
+      "matched": "Matched",
+      "notMatched": "No Match",
+      "publicModelRequired": "Public model is required",
+      "routeCreated": "Composite route created",
+      "routeUpdated": "Composite route updated",
+      "routeDeleted": "Composite route deleted",
+      "failedToLoad": "Failed to load composite routes",
+      "failedToSave": "Failed to save composite route",
+      "failedToDelete": "Failed to delete composite route",
+      "failedToPreview": "Failed to preview composite route",
+      "deleteConfirm": "Delete this composite route?",
+      "endpoints": {
+        "any": "Any",
+        "messages": "Messages",
+        "countTokens": "Count Tokens",
+        "responses": "Responses",
+        "chatCompletions": "Chat Completions",
+        "embeddings": "Embeddings",
+        "images": "Images",
+        "gemini": "Gemini Native"
+      },
+      "match": {
+        "exact": "Exact",
+        "prefix": "Prefix"
+      },
+      "sources": {
+        "route": "Route",
+        "accountModel": "Account Mapping",
+        "accountPool": "Account Pool",
+        "detector": "Detector"
+      }
     },
     "claudeCode": {
       "title": "Claude Code Client Restriction",
@@ -1200,6 +1287,23 @@ export default {
       "targetModel": "Target Model",
       "targetModelPlaceholder": "e.g., gpt-5.4",
       "removeExactMapping": "Remove Exact Mapping"
+    },
+    "openaiLive": {
+      "title": "OpenAI Live",
+      "allow": "Allow Live access",
+      "hint": "When enabled, API keys in this OpenAI group can create and control Live voice sessions. Disabled by default. The Sub2API server must run on Apple Silicon macOS with the official ChatGPT app installed; client platforms are unrestricted.",
+      "unsupportedTitle": "Current server does not support Live",
+      "unsupportedMessage": "This Sub2API server cannot generate the required Live attestation. Live will not work even if enabled. Continue anyway?",
+      "enableAnyway": "Enable anyway"
+    },
+    "openaiFast": {
+      "title": "OpenAI Fast mode",
+      "force": "Force Fast (priority)",
+      "hint": "Forces service_tier=priority on OpenAI requests in this group. The global Fast/Flex policy can still filter or block it. New requests update immediately after saving; existing WebSocket sessions must reconnect.",
+      "forceUltrafast": "Force Ultra Fast (ultrafast)",
+      "ultrafastHint": "Forces Ultra Fast (service_tier=ultrafast) on supported models. Pro 200 includes GPT-6.2 Sol Ultrafast. Pro 500 includes both Sol and Astra Ultrafast. Other subscriptions use the tiers advertised by their account. If unavailable, Force Fast takes precedence over the client tier. GPT-6.2 Sol and Astra cost 3× Standard through February 28, 2027 (Pacific time), then 6×. GPT-6 Astra and GPT-6.1 Sol cost 6×. Free Fast excludes Ultra Fast.",
+      "free": "Free Fast",
+      "freeHint": "Fast requests in this group still use the priority tier, but customers are charged the equivalent Standard price."
     },
     "invalidRequestFallback": {
       "title": "Invalid Request Fallback Group",
@@ -1234,18 +1338,18 @@ export default {
       "searchAccountPlaceholder": "Search accounts...",
       "accountsHint": "Select accounts to prioritize for this model pattern"
     },
-    "mcpXml": {
-      "title": "MCP XML Protocol Injection",
-      "tooltip": "When enabled, if the request contains MCP tools, an XML format call protocol prompt will be injected into the system prompt. Disable this to avoid interference with certain clients.",
-      "enabled": "Enabled",
-      "disabled": "Disabled"
-    },
     "claudeMaxSimulation": {
       "title": "Claude Max Usage Simulation",
       "tooltip": "When enabled, for Claude models without upstream cache-write usage, the system deterministically maps tokens to a small input plus 1h cache creation while keeping total tokens unchanged.",
       "enabled": "Enabled (simulate 1h cache)",
       "disabled": "Disabled",
       "hint": "Only token categories in usage billing logs are adjusted. No per-request mapping state is persisted."
+    },
+    "mcpXml": {
+      "title": "MCP XML Protocol Injection",
+      "tooltip": "When enabled, if the request contains MCP tools, an XML format call protocol prompt will be injected into the system prompt. Disable this to avoid interference with certain clients.",
+      "enabled": "Enabled",
+      "disabled": "Disabled"
     },
     "supportedScopes": {
       "title": "Supported Model Families",
@@ -1258,113 +1362,13 @@ export default {
       "gemini": "Gemini",
       "grok": "Grok"
     },
-    "videoPricing": {
-      "title": "Video Generation Pricing",
-      "description": "Configure Grok video generation prices in USD per second of output video. Leave empty to use the default per-second rates (grok-imagine-video: $0.05/s 480p, $0.07/s 720p; video-1.5: $0.08/s 480p, $0.14/s 720p, $0.25/s 1080p).",
-      "independentMultiplier": "Use independent video multiplier",
-      "videoMultiplier": "Video multiplier",
-      "modeHint": "Videos are billed per second: per-second price × duration (1-15s, default 8s). By default the current effective group multiplier applies; independent mode uses the video multiplier instead.",
-      "finalPricePreview": "Final per-second price preview",
-      "notConfigured": "Not configured",
-      "modelOverridesTitle": "Per-model video price overrides",
-      "modelOverridesDescription": "Each populated cell overrides the flat resolution price for that model family. Preview and legacy aliases for video-1.5 use the same family; empty cells fall back to the flat resolution price."
-    },
-    "compositeRoutes": {
-      "action": "Routes",
-      "title": "Composite Routes",
-      "titleWithGroup": "Composite Routes: {name}",
-      "routes": "Saved Routes",
-      "empty": "No composite routes configured",
-      "publicModel": "Public Model",
-      "target": "Target",
-      "scope": "Scope",
-      "priority": "Priority",
-      "addRoute": "Add Route",
-      "editRoute": "Edit Route",
-      "matchType": "Match",
-      "endpoint": "Endpoint",
-      "targetPlatform": "Target Platform",
-      "upstreamModel": "Upstream Model",
-      "upstreamModelHint": "Leave empty to pass the original requested model through: under prefix match each matched model forwards verbatim (e.g. deepseek-v4-flash and deepseek-v4-pro each forwarded as-is); set a value to forward every matched request to that fixed model.",
-      "notes": "Notes",
-      "enabled": "Enabled",
-      "preview": "Preview",
-      "matched": "Matched",
-      "notMatched": "No Match",
-      "publicModelRequired": "Public model is required",
-      "routeCreated": "Composite route created",
-      "routeUpdated": "Composite route updated",
-      "routeDeleted": "Composite route deleted",
-      "failedToLoad": "Failed to load composite routes",
-      "failedToSave": "Failed to save composite route",
-      "failedToDelete": "Failed to delete composite route",
-      "failedToPreview": "Failed to preview composite route",
-      "deleteConfirm": "Delete this composite route?",
-      "endpoints": {
-        "any": "Any",
-        "messages": "Messages",
-        "countTokens": "Count Tokens",
-        "responses": "Responses",
-        "chatCompletions": "Chat Completions",
-        "embeddings": "Embeddings",
-        "images": "Images",
-        "gemini": "Gemini Native"
-      },
-      "match": {
-        "exact": "Exact",
-        "prefix": "Prefix"
-      },
-      "sources": {
-        "route": "Route",
-        "detector": "Detector"
-      }
-    },
-    "openaiLive": {
-      "title": "OpenAI Live",
-      "allow": "Allow Live access",
-      "hint": "When enabled, API keys in this OpenAI group can create and control Live voice sessions. Disabled by default. The Sub2API server must run on Apple Silicon macOS with the official ChatGPT app installed; client platforms are unrestricted.",
-      "unsupportedTitle": "Current server does not support Live",
-      "unsupportedMessage": "This Sub2API server cannot generate the required Live attestation. Live will not work even if enabled. Continue anyway?",
-      "enableAnyway": "Enable anyway"
-    },
-    "explicitPricing": {
-      "title": "Grok Search & Voice Pricing",
-      "description": "Optional per-group prices for web_search (per 1k calls) and Voice realtime / TTS / STT (USD). Leave empty if unused.",
-      "searchPricePer1k": "Search price per 1k calls (USD)",
-      "pricePlaceholder": "optional"
-    },
-    "modelPricing": {
-      "title": "Per-model group pricing",
-      "description": "Overrides channel and built-in prices for matching models. Long-context tiers come from official presets — do not enter custom intervals. Use per-request tiers such as realtime, tts, and stt for audio.",
-      "longContext": "Enable long-context tier pricing",
-      "longContextHint": "When checked, channel intervals or official preset tiers apply. Otherwise the first tier is used unless the account explicitly enables long-context billing.",
-      "add": "Add model price"
-    },
-    "voicePricing": {
-      "title": "Grok Voice Pricing",
-      "description": "Optional per-group prices for Voice realtime / TTS / STT (USD). Leave empty to leave unpriced.",
-      "audioRealtimePerMin": "Realtime price per minute (USD)",
-      "audioTtsPerMillionChars": "TTS price per million chars (USD)",
-      "audioSttPerHour": "STT price per hour (USD)",
-      "pricePlaceholder": "optional"
-    },
-    "profitControl": {
-      "enable": "Enable profit control",
-      "enabledHint": "Scheduling only admits accounts whose account multiplier ≤ the request's effective downstream multiplier × (1 − min margin − safety buffer). Account multipliers may be maintained manually or synchronized from probes; existing ordering, stickiness and breakers keep working among qualified accounts. Image/video scheduling is not covered yet.",
-      "disabledHint": "When disabled, scheduling does no profit filtering: accounts whose account multiplier exceeds the downstream multiplier can still be selected, which may produce loss-making requests.",
-      "minMargin": "Min gross margin (%)",
-      "minMarginHint": "Percent input, e.g. 30 means 30%; stored as a decimal on the backend",
-      "safetyBuffer": "Safety buffer (%)",
-      "safetyBufferHint": "Added to min margin and deducted from the downstream multiplier; defaults to 0",
-      "marginRangeError": "Min gross margin must be between 0 and 99.99",
-      "bufferRangeError": "Safety buffer must be between 0 and 99.99",
-      "sumTooHigh": "Min gross margin plus safety buffer must be less than 100%, otherwise every account would be excluded"
-    },
-    "i18nField": {
-      "default": "Default",
-      "add": "Add {language} version",
-      "edit": "Edit {language} version",
-      "placeholder": "{language} version; leave empty to show the default text"
+    "operations": {
+      "concurrency": "Concurrent requests per user in this group",
+      "concurrencyHint": "0 adds no limit. A user's keys share this limit and remain subject to the global user limit.",
+      "fallback": "Borrow accounts when this group is unavailable",
+      "fallbackHint": "Try once after this group has no available accounts. Keep this group's pricing and subscription. Saturation and infrastructure errors do not trigger fallback.",
+      "disabled": "Disabled",
+      "reload": "Unable to load groups. Click to retry."
     }
   }
 }

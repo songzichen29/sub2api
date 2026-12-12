@@ -1577,3 +1577,13 @@ func circuitStateString(state billingCircuitBreakerState) string {
 		return "unknown"
 	}
 }
+// CheckUserPlatformQuotaEligibilityForRequest checks the selected platform after a composite-pool account is chosen.
+func (s *BillingCacheService) CheckUserPlatformQuotaEligibilityForRequest(ctx context.Context, user *User, group *Group, subscription *UserSubscription, platform string) error {
+	if s == nil || s.cfg.RunMode == config.RunModeSimple || user == nil {
+		return nil
+	}
+	if group != nil && group.IsSubscriptionType() && subscription != nil {
+		return nil
+	}
+	return s.checkUserPlatformQuotaEligibility(ctx, user.ID, platform)
+}

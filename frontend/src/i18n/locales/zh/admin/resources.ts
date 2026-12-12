@@ -108,7 +108,9 @@ export default {
     "urlCopied": "代理 URL 已复制",
     "allProtocols": "全部协议",
     "allStatus": "全部状态",
-    "searchProxies": "搜索代理...",
+    "searchProxies": "搜索代理名称或 IP...",
+    "selectorAccountCount": "{count} 个账号",
+    "selectorAccountCountTitle": "当前绑定此代理的账号数",
     "protocols": {
       "http": "HTTP",
       "https": "HTTPS",
@@ -137,6 +139,7 @@ export default {
     "batchTest": "批量测试",
     "testFailed": "失败",
     "latencyFailed": "链接失败",
+    "lastCheckedAt": "检测于 {time}",
     "batchTestEmpty": "暂无可测试的代理",
     "batchTestDone": "批量测试完成，共测试 {count} 个代理",
     "batchTestFailed": "批量测试失败",
@@ -227,10 +230,7 @@ export default {
     "fallbackNone": "不回退",
     "fallbackProxy": "指定备用代理",
     "fallbackDirect": "回退直连",
-    "backupProxy": "备用代理",
-    "selectorAccountCount": "{count} 个账号",
-    "selectorAccountCountTitle": "当前绑定此代理的账号数",
-    "lastCheckedAt": "检测于 {time}"
+    "backupProxy": "备用代理"
   },
   "redeem": {
     "title": "兑换码管理",

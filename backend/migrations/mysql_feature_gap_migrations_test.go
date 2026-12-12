@@ -39,6 +39,17 @@ func TestMySQLChannelMonitorAPIModeMigrationExists(t *testing.T) {
 	requireNotPostgresOnlySQL(t, sql)
 }
 
+func TestMySQLOllamaCloudChannelMonitorProviderMigrationExists(t *testing.T) {
+	content, err := MySQLFS.ReadFile("120_channel_monitor_ollama_cloud_provider.sql")
+	require.NoError(t, err)
+
+	sql := strings.Join(strings.Fields(string(content)), " ")
+	providers := "ENUM( 'openai','anthropic','gemini','grok','antigravity','kimi','zhipu','deepseek', 'minimax','opencode_go','ollama_cloud' ) NOT NULL"
+	require.Equal(t, 2, strings.Count(sql, "MODIFY COLUMN `provider`"))
+	require.Equal(t, 2, strings.Count(sql, providers))
+	requireNotPostgresOnlySQL(t, sql)
+}
+
 func TestMySQLSeedOpenAIMonitorTemplatesMigrationExists(t *testing.T) {
 	content, err := MySQLFS.ReadFile("018_seed_openai_monitor_templates.sql")
 	require.NoError(t, err)

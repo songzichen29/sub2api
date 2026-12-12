@@ -220,12 +220,33 @@ func (s *OpenAIGatewayService) handleOpenAIUpstreamTransportError(ctx context.Co
 	}
 
 	errClass := classifyOpenAITransportError(err)
-	if errClass.ShortBackoff {
-		backoff := s.nextOpenAITransportNetworkBackoff(account.ID, time.Now())
-		s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, backoff)
-	} else if errClass.Persistent {
-		s.resetOpenAITransportNetworkBackoff(account.ID)
+	switch classifyUpstreamTransportError(err) {
+	case upstreamTransportReachability:
+		// A pool-mode upstream (e.g. a self-hosted cluster restarting) is expected
+		// to come back on its own, so reachability failures only fail the attempt
+		// over instead of cooling the whole pool account down. Rejected proxy
+		// credentials are a local configuration fault and still cool down below.
+		if account.IsPoolMode() {
+			s.resetOpenAITransportNetworkBackoff(account.ID)
+			break
+		}
+		if errClass.ShortBackoff {
+			backoff := s.nextOpenAITransportNetworkBackoff(account.ID, time.Now())
+			s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, backoff)
+			break
+		}
+		s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, openAITransportReachabilityCooldown)
+	case upstreamTransportProxyAuth:
 		s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, openAITransportProxyAuthCooldown)
+	default:
+		if errClass.ShortBackoff {
+			backoff := s.nextOpenAITransportNetworkBackoff(account.ID, time.Now())
+			s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, backoff)
+			break
+		}
+		if errClass.Persistent {
+			s.resetOpenAITransportNetworkBackoff(account.ID)
+		}
 	}
 
 	return &UpstreamFailoverError{

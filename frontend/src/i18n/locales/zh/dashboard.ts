@@ -82,6 +82,21 @@ export default {
     "columnAlwaysVisible": "该列固定显示，不可隐藏",
     "createKey": "创建密钥",
     "editKey": "编辑密钥",
+    "bulkEdit": {
+      "title": "批量编辑",
+      "selectedCount": "已选择 {count} 个密钥",
+      "selectKey": "选择密钥 {name}",
+      "clearSelection": "取消选择",
+      "hint": "勾选需要修改的字段，未勾选的字段保持原值。",
+      "limitHint": "输入 0 表示不限制；已用额度保持不变。",
+      "ipHint": "每行一个 IP 或 CIDR；留空将清空所选密钥的此项名单。",
+      "invalidLimit": "请输入大于或等于 0 的有效金额。",
+      "invalidExpiration": "请选择有效的过期时间，或勾选永久有效。",
+      "apply": "应用到 {count} 个密钥",
+      "success": "已更新 {count} 个密钥",
+      "partialFailure": "已更新 {success} 个密钥，{failed} 个失败",
+      "failureHint": "以下密钥更新失败，可修改设置后重试。再次提交只会更新失败的密钥。"
+    },
     "deleteKey": "删除密钥",
     "deleteConfirmMessage": "确定要删除 '{name}' 吗？此操作无法撤销。",
     "id": "ID",
@@ -100,6 +115,19 @@ export default {
     "nameLabel": "名称",
     "namePlaceholder": "我的 API 密钥",
     "groupLabel": "分组",
+    "providerLabel": "厂商",
+    "providers": {
+      "anthropic": "Anthropic",
+      "openai": "OpenAI",
+      "domestic": "国产模型",
+      "other": "其他"
+    },
+    "providerHints": {
+      "anthropic": "选择 Anthropic / Claude 的可用分组",
+      "openai": "选择 OpenAI / GPT 的可用分组",
+      "domestic": "包含 DeepSeek、Kimi、智谱 GLM、MiniMax",
+      "other": "包含 Gemini、Grok、Antigravity、OpenCode 和混合分组"
+    },
     "selectGroup": "选择分组",
     "statusLabel": "状态",
     "selectStatus": "选择状态",
@@ -243,6 +271,11 @@ export default {
     "ccsClientSelect": {
       "title": "选择客户端",
       "description": "请选择您要导入到 CC-Switch 的客户端类型：",
+      "transportTitle": "选择 Codex 传输方式",
+      "codexHttp": "Codex CLI (HTTP)",
+      "codexHttpDesc": "使用 HTTP 流式传输",
+      "codexWebSocket": "Codex CLI (WebSocket)",
+      "codexWebSocketDesc": "需要网关及所用反向代理支持 WebSocket",
       "claudeCode": "Claude Code",
       "claudeCodeDesc": "导入为 Claude Code 配置",
       "geminiCli": "Gemini CLI",
@@ -288,34 +321,6 @@ export default {
       "quota_exhausted": "额度耗尽",
       "expired": "已过期",
       "disabled": "已禁用"
-    },
-    "bulkEdit": {
-      "title": "批量编辑",
-      "selectedCount": "已选择 {count} 个密钥",
-      "selectKey": "选择密钥 {name}",
-      "clearSelection": "取消选择",
-      "hint": "勾选需要修改的字段，未勾选的字段保持原值。",
-      "limitHint": "输入 0 表示不限制；已用额度保持不变。",
-      "ipHint": "每行一个 IP 或 CIDR；留空将清空所选密钥的此项名单。",
-      "invalidLimit": "请输入大于或等于 0 的有效金额。",
-      "invalidExpiration": "请选择有效的过期时间，或勾选永久有效。",
-      "apply": "应用到 {count} 个密钥",
-      "success": "已更新 {count} 个密钥",
-      "partialFailure": "已更新 {success} 个密钥，{failed} 个失败",
-      "failureHint": "以下密钥更新失败，可修改设置后重试。再次提交只会更新失败的密钥。"
-    },
-    "providerLabel": "厂商",
-    "providers": {
-      "anthropic": "Anthropic",
-      "openai": "OpenAI",
-      "domestic": "国产模型",
-      "other": "其他"
-    },
-    "providerHints": {
-      "anthropic": "选择 Anthropic / Claude 的可用分组",
-      "openai": "选择 OpenAI / GPT 的可用分组",
-      "domestic": "包含 DeepSeek、Kimi、智谱 GLM、MiniMax",
-      "other": "包含 Gemini、Grok、Antigravity、OpenCode 和混合分组"
     }
   },
   "usage": {
@@ -528,26 +533,9 @@ export default {
       "zhipu": "智谱 GLM",
       "deepseek": "DeepSeek",
       "minimax": "MiniMax",
-      "opencode_go": "OpenCode"
+      "opencode_go": "OpenCode",
+      "ollama_cloud": "Ollama Cloud"
     },
-    "extraModelsHeader": "附加模型",
-    "extraModelsEmpty": "无附加模型",
-    "latencyEmpty": "-",
-    "availabilityPrefix": "可用性",
-    "dialogLatency": "对话延迟",
-    "endpointPing": "端点 PING",
-    "history60pts": "近 {n} 次记录",
-    "nextUpdateIn": "{n}s 后刷新",
-    "past": "PAST",
-    "now": "NOW",
-    "maintenancePaused": "维护中 · 已暂停时间线采集",
-    "extraModelsCount": "+ {n} 模型",
-    "pollEvery": "{n}s 轮询",
-    "updatedAt": "更新于 {time}",
-    "relativeSecondsAgo": "{n} 秒前",
-    "relativeMinutesAgo": "{n} 分钟前",
-    "relativeHoursAgo": "{n} 小时前",
-    "relativeDaysAgo": "{n} 天前",
     "checkMode": {
       "probe": "探活",
       "quota": "配额",
@@ -574,7 +562,25 @@ export default {
         "pro": "Pro",
         "flash": "Flash"
       }
-    }
+    },
+    "extraModelsHeader": "附加模型",
+    "extraModelsEmpty": "无附加模型",
+    "latencyEmpty": "-",
+    "availabilityPrefix": "可用性",
+    "dialogLatency": "对话延迟",
+    "endpointPing": "端点 PING",
+    "history60pts": "近 {n} 次记录",
+    "nextUpdateIn": "{n}s 后刷新",
+    "past": "PAST",
+    "now": "NOW",
+    "maintenancePaused": "维护中 · 已暂停时间线采集",
+    "extraModelsCount": "+ {n} 模型",
+    "pollEvery": "{n}s 轮询",
+    "updatedAt": "更新于 {time}",
+    "relativeSecondsAgo": "{n} 秒前",
+    "relativeMinutesAgo": "{n} 分钟前",
+    "relativeHoursAgo": "{n} 小时前",
+    "relativeDaysAgo": "{n} 天前"
   },
   "channelStatus": {
     "title": "渠道状态",
@@ -656,6 +662,68 @@ export default {
       "videoPrice": "视频单价",
       "unitPerSecond": "/ 秒",
       "cacheWrite12hPrice": "缓存写入（12h）"
+    }
+  },
+  "modelPlaza": {
+    "title": "模型广场",
+    "description": "按分组浏览可用模型与价格",
+    "loading": "加载中...",
+    "empty": "暂无可展示的分组",
+    "loadFailed": "加载模型广场失败",
+    "noSearchResult": "没有匹配的模型",
+    "anonymousHint": "登录后可查看你的专属分组与专属倍率",
+    "filters": {
+      "platformLabel": "平台",
+      "groupLabel": "分组",
+      "rateLabel": "倍率",
+      "modelLabel": "模型",
+      "searchPlaceholder": "搜索模型名称",
+      "all": "全部"
+    },
+    "badges": {
+      "exclusive": "专属分组",
+      "subscription": "订阅"
+    },
+    "detail": {
+      "noModels": "该分组暂未配置模型",
+      "noPricing": "未配置定价",
+      "peakNote": "高峰时段 {window} 计费倍率 ×{multiplier}",
+      "longContextDisabledNote": "该分组未启用长上下文阶梯计费，超阈值请求仍按基础档计费，官方阶梯仅供参考"
+    },
+    "table": {
+      "model": "模型",
+      "input": "输入",
+      "output": "输出",
+      "cache": "缓存",
+      "cacheWrite": "写入",
+      "cacheRead": "读取",
+      "cacheWriteShort": "写",
+      "cacheReadShort": "读",
+      "tierHint": "按单次请求的总上下文（输入 + 缓存写入 + 缓存读取）所在档位对整单计价",
+      "tierHintMarginal": "仅超过阈值的部分按该档计价，输出不加价",
+      "marginalBadge": "超出部分计价",
+      "maxReasoningMultiplierBadge": "Max ×{multiplier}",
+      "maxReasoningMultiplierHint": "最终转发的推理强度为 max 时，整次请求的计费与额度消耗乘以 {multiplier}",
+      "timePricingRowHint": "按 {timezone} 时间，在该时段内发起的请求按本行价格计费",
+      "timePricingRowHintWeekdays": "按 {timezone} 时间，仅工作日（周一至周五）在该时段内发起的请求按本行价格计费，周末全天按标准价",
+      "timePricingRowHintPeak": "；本行价格未含高峰倍率，与高峰时段 {window} 重叠的部分实付再乘 ×{multiplier}",
+      "timePricingWeekdays": "工作日",
+      "timePricingRateHint": "生效倍率 {rate} × 时段倍率 {multiplier}",
+      "paidPrice": "实付价格(折后)",
+      "officialPrice": "官方价格",
+      "rate": "折扣倍率",
+      "unitPerMillion": "$ / 1M token",
+      "perUnitRequest": "/ 次",
+      "perUnitImage": "/ 张",
+      "perRequest": "按次计费",
+      "perImage": "按图片计费",
+      "reasoningMultiplierBadge": "{effort} ×{multiplier}",
+      "reasoningMultiplierHint": "最终转发的思考等级为 {effort} 时，整次请求的计费与额度消耗乘以 {multiplier}；未配置的等级按 1 倍计费",
+      "copyModelId": "复制模型 ID {model}"
+    },
+    "nav": {
+      "login": "登录",
+      "backToDashboard": "回到后台"
     }
   },
   "affiliate": {
@@ -1018,67 +1086,5 @@ export default {
     "endDate": "结束日期",
     "apply": "应用",
     "selectDateRange": "选择日期范围"
-  },
-  "modelPlaza": {
-    "title": "模型广场",
-    "description": "按分组浏览可用模型与价格",
-    "loading": "加载中...",
-    "empty": "暂无可展示的分组",
-    "loadFailed": "加载模型广场失败",
-    "noSearchResult": "没有匹配的模型",
-    "anonymousHint": "登录后可查看你的专属分组与专属倍率",
-    "filters": {
-      "platformLabel": "平台",
-      "groupLabel": "分组",
-      "rateLabel": "倍率",
-      "modelLabel": "模型",
-      "searchPlaceholder": "搜索模型名称",
-      "all": "全部"
-    },
-    "badges": {
-      "exclusive": "专属分组",
-      "subscription": "订阅"
-    },
-    "detail": {
-      "noModels": "该分组暂未配置模型",
-      "noPricing": "未配置定价",
-      "peakNote": "高峰时段 {window} 计费倍率 ×{multiplier}",
-      "longContextDisabledNote": "该分组未启用长上下文阶梯计费，超阈值请求仍按基础档计费，官方阶梯仅供参考"
-    },
-    "table": {
-      "model": "模型",
-      "input": "输入",
-      "output": "输出",
-      "cache": "缓存",
-      "cacheWrite": "写入",
-      "cacheRead": "读取",
-      "cacheWriteShort": "写",
-      "cacheReadShort": "读",
-      "tierHint": "按单次请求的总上下文（输入 + 缓存写入 + 缓存读取）所在档位对整单计价",
-      "tierHintMarginal": "仅超过阈值的部分按该档计价，输出不加价",
-      "marginalBadge": "超出部分计价",
-      "maxReasoningMultiplierBadge": "Max ×{multiplier}",
-      "maxReasoningMultiplierHint": "最终转发的推理强度为 max 时，整次请求的计费与额度消耗乘以 {multiplier}",
-      "timePricingRowHint": "按 {timezone} 时间，在该时段内发起的请求按本行价格计费",
-      "timePricingRowHintWeekdays": "按 {timezone} 时间，仅工作日（周一至周五）在该时段内发起的请求按本行价格计费，周末全天按标准价",
-      "timePricingRowHintPeak": "；本行价格未含高峰倍率，与高峰时段 {window} 重叠的部分实付再乘 ×{multiplier}",
-      "timePricingWeekdays": "工作日",
-      "timePricingRateHint": "生效倍率 {rate} × 时段倍率 {multiplier}",
-      "paidPrice": "实付价格(折后)",
-      "officialPrice": "官方价格",
-      "rate": "折扣倍率",
-      "unitPerMillion": "$ / 1M token",
-      "perUnitRequest": "/ 次",
-      "perUnitImage": "/ 张",
-      "perRequest": "按次计费",
-      "perImage": "按图片计费",
-      "reasoningMultiplierBadge": "{effort} ×{multiplier}",
-      "reasoningMultiplierHint": "最终转发的思考等级为 {effort} 时，整次请求的计费与额度消耗乘以 {multiplier}；未配置的等级按 1 倍计费",
-      "copyModelId": "复制模型 ID {model}"
-    },
-    "nav": {
-      "login": "登录",
-      "backToDashboard": "回到后台"
-    }
   }
 }

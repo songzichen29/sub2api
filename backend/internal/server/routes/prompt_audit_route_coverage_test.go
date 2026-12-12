@@ -108,7 +108,7 @@ func TestResponsesWebSocketHasFirstAndSubsequentTurnPromptGates(t *testing.T) {
 	require.NotEqual(t, -1, userSlotIndex, "the WebSocket handler must acquire a per-request user slot")
 	require.Less(t,
 		strings.Index(wsSource, `"first_turn"`),
-		userSlotIndex,
+		strings.Index(wsSource, `acquireOpenAIWSUserSlot(`),
 		"the first response.create gate must precede per-request user/account slots",
 	)
 }

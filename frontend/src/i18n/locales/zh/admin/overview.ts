@@ -509,6 +509,32 @@ export default {
     "title": "用户管理",
     "description": "管理用户账户和权限",
     "createUser": "创建用户",
+    "bulkDelete": {
+      "action": "批量删除（{count}）",
+      "title": "删除已选用户",
+      "confirm": "确定删除已选的 {count} 个用户吗？此操作无法撤销。管理员账号无法删除。",
+      "success": "已删除 {count} 个用户",
+      "failed": "{count} 个用户删除失败，已保留选中，可重试。"
+    },
+    "bulkLimits": {
+      "action": "批量编辑限额（{count}）",
+      "title": "批量编辑用户限额",
+      "selectedCount": "已选择 {count} 个用户",
+      "selectUser": "选择用户 {email}",
+      "enableConcurrency": "启用并发数更新",
+      "enableRPMLimit": "启用 RPM 限制更新",
+      "unlimited": "0 表示不限制",
+      "nonNegativeInteger": "数值必须是大于等于 0 的整数。",
+      "selectionLimit": "最多选择 {max} 个用户。",
+      "applying": "应用中...",
+      "apply": "应用修改",
+      "concurrencyValue": "并发数：{value}",
+      "rpmUnlimitedValue": "RPM：不限制",
+      "rpmValue": "RPM：{value}",
+      "confirm": "确定要将 {fields} 应用到已选择的 {count} 个用户吗？",
+      "success": "已更新 {count} 个用户的限额",
+      "failed": "更新用户限额失败"
+    },
     "editUser": "编辑用户",
     "deleteUser": "删除用户",
     "deleteConfirmMessage": "确定要删除用户 '{email}' 吗？此操作无法撤销。",
@@ -548,6 +574,7 @@ export default {
     "leaveEmptyToKeep": "留空则保持原密码不变",
     "generatePassword": "生成随机密码",
     "copyPassword": "复制密码",
+    "passwordCopied": "密码已复制",
     "creating": "创建中...",
     "updating": "更新中...",
     "columns": {
@@ -581,7 +608,6 @@ export default {
     "today": "今日",
     "total": "近30天",
     "sortBy": "排序方式",
-    "sortCurrentPageOnly": "仅对本页数据排序",
     "noSubscription": "暂无订阅",
     "publicGroupCount": "+{count} 公开",
     "exclusiveLabel": "专属",
@@ -659,9 +685,7 @@ export default {
     "failedToSave": "保存用户失败",
     "failedToAdjust": "调整失败",
     "emailRequired": "请输入邮箱",
-    "concurrencyMin": "并发数不能小于1",
-    "soraStorageQuota": "Sora 存储配额",
-    "soraStorageQuotaHint": "单位 GB，0 表示使用分组或系统默认配额",
+    "concurrencyNonNegative": "并发数不能为负数，0 表示不限制",
     "amountRequired": "请输入有效金额",
     "insufficientBalance": "余额不足",
     "setAllowedGroups": "设置允许分组",
@@ -676,6 +700,9 @@ export default {
     "groupConfigHint": "为用户 {email} 配置专属分组倍率（覆盖分组默认倍率）",
     "exclusiveGroups": "专属分组",
     "publicGroups": "公开分组（默认可用）",
+    "restrictPublicGroups": "限制可访问的公开分组",
+    "restrictPublicGroupsHint": "开启后，该用户仅能使用下方勾选的公开分组；关闭则可使用全部公开分组。",
+    "publicGroupsRestricted": "公开分组（已限制）",
     "defaultRate": "默认倍率",
     "customRate": "专属倍率",
     "useDefaultRate": "使用默认",
@@ -689,25 +716,6 @@ export default {
     "replaceGroupSuccess": "分组替换成功，已迁移 {count} 个 Key",
     "selectNewGroup": "请选择目标分组",
     "noOtherGroups": "没有其他可用的专属分组",
-    "bulkLimits": {
-      "action": "批量编辑限额（{count}）",
-      "title": "批量编辑用户限额",
-      "selectedCount": "已选择 {count} 个用户",
-      "selectUser": "选择用户 {email}",
-      "enableConcurrency": "启用并发数更新",
-      "enableRPMLimit": "启用 RPM 限制更新",
-      "unlimited": "0 表示不限制",
-      "nonNegativeInteger": "数值必须是大于等于 0 的整数。",
-      "selectionLimit": "最多选择 {max} 个用户。",
-      "applying": "应用中...",
-      "apply": "应用修改",
-      "concurrencyValue": "并发数：{value}",
-      "rpmUnlimitedValue": "RPM：不限制",
-      "rpmValue": "RPM：{value}",
-      "confirm": "确定要将 {fields} 应用到已选择的 {count} 个用户吗？",
-      "success": "已更新 {count} 个用户的限额",
-      "failed": "更新用户限额失败"
-    },
     "deposit": "充值",
     "withdraw": "退款",
     "depositAmount": "充值金额",
@@ -845,7 +853,9 @@ export default {
       "subscriptionWarning": "此用户有活跃订阅，平台限额仅在余额（标准）模式下生效，订阅模式请求不受此限额约束。",
       "invalidNumber": "以下字段填写不是合法数字，请修正后再保存：{fields}"
     },
-    "passwordCopied": "密码已复制",
+    "concurrencyMin": "并发数不能小于1",
+    "soraStorageQuota": "Sora 存储配额",
+    "soraStorageQuotaHint": "单位 GB，0 表示使用分组或系统默认配额",
     "viewUsageRecords": "查看该用户今日使用记录",
     "promoteToAdmin": "设为管理员",
     "promoteConfirm": "确定要将用户 '{email}' 升级为管理员吗？升级后该用户将获得完整管理权限。",
@@ -855,33 +865,19 @@ export default {
     "subscriptionsTitle": "用户订阅",
     "noSubscriptionsForUser": "该用户暂无订阅",
     "failedToLoadSubscriptions": "加载用户订阅失败",
-    "concurrencyNonNegative": "并发数不能为负数，0 表示不限制",
-    "restrictPublicGroups": "限制可访问的公开分组",
-    "restrictPublicGroupsHint": "开启后，该用户仅能使用下方勾选的公开分组；关闭则可使用全部公开分组。",
-    "publicGroupsRestricted": "公开分组（已限制）",
-    "bulkDelete": {
-      "action": "批量删除（{count}）",
-      "title": "删除已选用户",
-      "confirm": "确定删除已选的 {count} 个用户吗？此操作无法撤销。管理员账号无法删除。",
-      "success": "已删除 {count} 个用户",
-      "failed": "{count} 个用户删除失败，已保留选中，可重试。"
-    }
+    "sortAllMatchingUsers": "对全部符合筛选条件的用户排序"
   },
   "groups": {
-    "operations": {
-      "concurrency": "每用户在本分组的并发上限",
-      "concurrencyHint": "0 表示不增加限制。同一用户的多个 Key 共用额度，仍受用户总并发限制。",
-      "fallback": "无可用账号时借用分组",
-      "fallbackHint": "仅在本组没有可用账号时尝试一次，继续按本组价格和订阅计费。并发满或系统错误不触发借用。",
-      "disabled": "关闭",
-      "reload": "分组加载失败，点击重试"
-    },
     "title": "分组管理",
     "description": "管理 API 密钥分组和费率配置",
     "searchGroups": "搜索分组...",
     "createGroup": "创建分组",
     "editGroup": "编辑分组",
     "deleteGroup": "删除分组",
+    "duplicate": "复制",
+    "duplicating": "复制中...",
+    "duplicateSuccess": "分组已复制为「{name}」",
+    "duplicateFailed": "复制分组失败",
     "sortOrder": "排序",
     "columnSettings": "列设置",
     "sortOrderHint": "拖拽分组调整显示顺序，排在前面的分组会优先显示",
@@ -998,13 +994,14 @@ export default {
       "gemini": "Gemini",
       "antigravity": "Antigravity",
       "grok": "Grok",
-      "composite": "Composite",
       "kimi": "Kimi",
       "zhipu": "Zhipu GLM",
       "deepseek": "DeepSeek",
       "minimax": "MiniMax",
       "opencode_go": "OpenCode",
-      "typesafe": "TypeSafe / Jev"
+      "typesafe": "TypeSafe / Jev",
+      "ollama_cloud": "Ollama Cloud",
+      "composite": "Composite"
     },
     "saving": "保存中...",
     "noGroups": "暂无分组",
@@ -1032,6 +1029,12 @@ export default {
       "privacySetOnlyEnabled": "已启用 — Privacy 未设置的账号将被排除",
       "disabled": "未启用"
     },
+    "i18nField": {
+      "default": "默认",
+      "add": "新增 {language} 版",
+      "edit": "编辑 {language} 版",
+      "placeholder": "{language} 版，留空则显示默认内容"
+    },
     "enterGroupName": "请输入分组名称",
     "optionalDescription": "可选描述",
     "platformHint": "选择此分组关联的平台",
@@ -1046,10 +1049,6 @@ export default {
     "groupCreated": "分组创建成功",
     "groupUpdated": "分组更新成功",
     "groupDeleted": "分组删除成功",
-    "duplicating": "复制中...",
-    "duplicate": "复制",
-    "duplicateSuccess": "分组已复制为「{name}」",
-    "duplicateFailed": "复制分组失败",
     "failedToCreate": "创建分组失败",
     "failedToUpdate": "更新分组失败",
     "nameRequired": "请输入分组名称",
@@ -1115,6 +1114,38 @@ export default {
       "finalPricePreview": "最终单张价格预览",
       "notConfigured": "未配置"
     },
+    "videoPricing": {
+      "title": "视频生成计费",
+      "description": "配置 Grok 视频生成的每秒单价（USD/秒），留空则使用默认每秒价（grok-imagine-video：480p $0.05/s、720p $0.07/s；video-1.5：480p $0.08/s、720p $0.14/s、1080p $0.25/s）",
+      "independentMultiplier": "视频倍率独立",
+      "videoMultiplier": "视频独立倍率",
+      "modeHint": "视频按秒计费：费用 = 每秒价格 × 时长（1-15 秒，未指定默认 8 秒）。默认叠加当前分组有效倍率；开启独立倍率后改用视频独立倍率。",
+      "finalPricePreview": "最终每秒价格预览",
+      "notConfigured": "未配置",
+      "modelOverridesTitle": "按模型覆盖视频价格",
+      "modelOverridesDescription": "已填写的单元格会覆盖该模型族的平面分辨率价格。video-1.5 的 preview 与 legacy 别名共用同一模型族；留空则回退到平面分辨率价格。"
+    },
+    "explicitPricing": {
+      "title": "Grok 搜索与 Voice 定价",
+      "description": "分组级 web_search（每千次）与 Voice realtime / TTS / STT 单价（USD）。留空表示未配置。",
+      "searchPricePer1k": "搜索每千次价格（USD）",
+      "pricePlaceholder": "可选"
+    },
+    "modelPricing": {
+      "title": "分组逐模型定价",
+      "description": "匹配模型后覆盖渠道和内置价格。长上下文阶梯沿用官方/预设价卡，无需再手填区间。音频可用按次层级配置 realtime、tts、stt。",
+      "longContext": "启用长上下文阶梯定价",
+      "longContextHint": "勾选后按渠道区间或官方预设阶梯计费；关闭后默认按第一档，账号显式开启时除外。",
+      "add": "添加模型价格"
+    },
+    "voicePricing": {
+      "title": "Grok Voice 定价",
+      "description": "分组级 Voice realtime / TTS / STT 单价（USD）。留空表示未配置。",
+      "audioRealtimePerMin": "Realtime 每分钟价格（USD）",
+      "audioTtsPerMillionChars": "TTS 每百万字符价格（USD）",
+      "audioSttPerHour": "STT 每小时价格（USD）",
+      "pricePlaceholder": "可选"
+    },
     "webSearchPricing": {
       "title": "Codex 网页搜索计费",
       "pricePerCall": "搜索单次价格（USD/次）",
@@ -1127,6 +1158,18 @@ export default {
       "peakEnd": "高峰结束",
       "peakMultiplier": "高峰倍率",
       "multiplierHint": "作用于 token 计费倍率；token 计费的图片 token 同样适用，0 表示高峰 token 请求按 0 倍计费"
+    },
+    "profitControl": {
+      "enable": "启用利润控制",
+      "enabledHint": "调度时仅允许\"账号倍率 ≤ 请求实际下游倍率 ×（1 − 最低毛利率 − 安全缓冲）\"的账号进入候选池；账号倍率可手工维护或由探测同步，既有排序、粘性与熔断在合格账号间照常工作。图片/视频调度暂不参与。",
+      "disabledHint": "关闭后调度不做利润过滤，账号倍率高于下游倍率的账号也会被选中，可能产生亏损请求。",
+      "minMargin": "最低毛利率（%）",
+      "minMarginHint": "百分比输入，如 30 表示 30%；后端按小数存储",
+      "safetyBuffer": "安全缓冲（%）",
+      "safetyBufferHint": "与最低毛利率相加后从下游倍率中扣除，默认 0",
+      "marginRangeError": "最低毛利率应在 0 到 99.99 之间",
+      "bufferRangeError": "安全缓冲应在 0 到 99.99 之间",
+      "sumTooHigh": "最低毛利率与安全缓冲之和必须小于 100%，否则将排除全部账号"
     },
     "modelAllowlist": {
       "title": "模型白名单",
@@ -1161,14 +1204,58 @@ export default {
       "keepHiddenAutoModes": "保留上游隐藏的 Codex 自动模式",
       "keepHiddenAutoModesHint": "保留 codex-auto-review 等上游已在模型选择器中隐藏的自动模式，不再移除。Codex 将使用专用审查模型完成自动审批；上游清单没有其他改动时可沿用上游 ETag。默认关闭。"
     },
-    "openaiFast": {
-      "title": "OpenAI Fast 模式",
-      "force": "强制使用 Fast（priority）",
-      "hint": "开启后，此分组的 OpenAI 请求会强制写入 service_tier=priority；全局 Fast/Flex 策略仍可过滤或拦截。保存后新请求立即生效，已建立的 WebSocket 会话需重连。",
-      "forceUltrafast": "强制使用 Ultra Fast（ultrafast）",
-      "ultrafastHint": "对支持的模型强制使用 Ultra Fast（service_tier=ultrafast）。GPT-6.2 订阅档位按套餐补全：Pro 200 支持 Sol，Pro 500 支持 Sol 和 Astra；其他账号使用其目录明确提供的档位。不可用时，若同时开启强制 Fast 则使用 Fast，否则跟随客户端。6.2 Sol 和 Astra 在太平洋时间 2027 年 2 月 28 日及之前按标准价 3 倍计费，之后为 6 倍。GPT-6 Astra 和 GPT-6.1 Sol 为 6 倍。免费 Fast 不包含 Ultra Fast。",
-      "free": "免费 Fast",
-      "freeHint": "该分组的 Fast 请求仍使用 priority 档位，但客户实际费用按同一请求的 Standard 价格计算。"
+    "compositeRoutes": {
+      "action": "路由",
+      "title": "Composite 路由",
+      "titleWithGroup": "Composite 路由：{name}",
+      "routes": "已保存路由",
+      "empty": "暂无 Composite 路由",
+      "publicModel": "公开模型",
+      "target": "目标",
+      "scope": "范围",
+      "priority": "优先级",
+      "addRoute": "添加路由",
+      "editRoute": "编辑路由",
+      "matchType": "匹配方式",
+      "endpoint": "端点",
+      "targetPlatform": "目标平台",
+      "candidatePlatforms": "候选平台",
+      "upstreamModel": "上游模型",
+      "upstreamModelHint": "留空表示透传原始请求模型：前缀匹配下每个命中模型各自原样转发（如 deepseek-v4-flash、deepseek-v4-pro 分别转发）；填写则所有命中请求都固定转发该模型。",
+      "notes": "备注",
+      "enabled": "启用",
+      "preview": "预览",
+      "matched": "已匹配",
+      "notMatched": "未匹配",
+      "publicModelRequired": "请输入公开模型",
+      "routeCreated": "Composite 路由已创建",
+      "routeUpdated": "Composite 路由已更新",
+      "routeDeleted": "Composite 路由已删除",
+      "failedToLoad": "加载 Composite 路由失败",
+      "failedToSave": "保存 Composite 路由失败",
+      "failedToDelete": "删除 Composite 路由失败",
+      "failedToPreview": "预览 Composite 路由失败",
+      "deleteConfirm": "确定删除此 Composite 路由？",
+      "endpoints": {
+        "any": "任意",
+        "messages": "Messages",
+        "countTokens": "Count Tokens",
+        "responses": "Responses",
+        "chatCompletions": "Chat Completions",
+        "embeddings": "Embeddings",
+        "images": "Images",
+        "gemini": "Gemini 原生"
+      },
+      "match": {
+        "exact": "精确",
+        "prefix": "前缀"
+      },
+      "sources": {
+        "route": "路由",
+        "accountModel": "账号映射",
+        "accountPool": "跨平台账号池",
+        "detector": "内置识别"
+      }
     },
     "claudeCode": {
       "title": "Claude Code 客户端限制",
@@ -1200,6 +1287,23 @@ export default {
       "targetModel": "目标模型",
       "targetModelPlaceholder": "例如: gpt-5.4",
       "removeExactMapping": "删除精确映射"
+    },
+    "openaiLive": {
+      "title": "OpenAI Live",
+      "allow": "允许访问 Live",
+      "hint": "启用后，此 OpenAI 分组的 API Key 可以创建并控制 Live 语音会话。默认关闭。运行 Sub2API 的服务端必须是 Apple Silicon Mac，并安装官方 ChatGPT App；客户端平台不受限制。",
+      "unsupportedTitle": "当前服务端不支持 Live",
+      "unsupportedMessage": "当前 Sub2API 服务端无法生成 Live 所需的设备证明，即使开启也不能使用。是否仍然开启？",
+      "enableAnyway": "仍然开启"
+    },
+    "openaiFast": {
+      "title": "OpenAI Fast 模式",
+      "force": "强制使用 Fast（priority）",
+      "hint": "开启后，此分组的 OpenAI 请求会强制写入 service_tier=priority；全局 Fast/Flex 策略仍可过滤或拦截。保存后新请求立即生效，已建立的 WebSocket 会话需重连。",
+      "forceUltrafast": "强制使用 Ultra Fast（ultrafast）",
+      "ultrafastHint": "对支持的模型强制使用 Ultra Fast（service_tier=ultrafast）。GPT-6.2 订阅档位按套餐补全：Pro 200 支持 Sol，Pro 500 支持 Sol 和 Astra；其他账号使用其目录明确提供的档位。不可用时，若同时开启强制 Fast 则使用 Fast，否则跟随客户端。6.2 Sol 和 Astra 在太平洋时间 2027 年 2 月 28 日及之前按标准价 3 倍计费，之后为 6 倍。GPT-6 Astra 和 GPT-6.1 Sol 为 6 倍。免费 Fast 不包含 Ultra Fast。",
+      "free": "免费 Fast",
+      "freeHint": "该分组的 Fast 请求仍使用 priority 档位，但客户实际费用按同一请求的 Standard 价格计算。"
     },
     "invalidRequestFallback": {
       "title": "无效请求兜底分组",
@@ -1234,18 +1338,18 @@ export default {
       "searchAccountPlaceholder": "搜索账号...",
       "accountsHint": "选择此模型模式优先使用的账号"
     },
-    "mcpXml": {
-      "title": "MCP XML 协议注入",
-      "tooltip": "启用后，当请求包含 MCP 工具时，会在 system prompt 中注入 XML 格式调用协议提示词。关闭此选项可避免对某些客户端造成干扰。",
-      "enabled": "已启用",
-      "disabled": "已禁用"
-    },
     "claudeMaxSimulation": {
       "title": "Claude Max 用量模拟",
       "tooltip": "启用后，对于没有上游缓存写入用量的 Claude 模型，系统会确定性地将 token 映射为少量输入加 1h 缓存创建，同时保持总 token 不变。",
       "enabled": "已启用（模拟 1h 缓存）",
       "disabled": "已禁用",
       "hint": "仅调整用量计费日志中的 token 类别。不会持久化每个请求的映射状态。"
+    },
+    "mcpXml": {
+      "title": "MCP XML 协议注入",
+      "tooltip": "启用后，当请求包含 MCP 工具时，会在 system prompt 中注入 XML 格式调用协议提示词。关闭此选项可避免对某些客户端造成干扰。",
+      "enabled": "已启用",
+      "disabled": "已禁用"
     },
     "supportedScopes": {
       "title": "支持的模型系列",
@@ -1258,113 +1362,13 @@ export default {
       "gemini": "Gemini",
       "grok": "Grok"
     },
-    "videoPricing": {
-      "title": "视频生成计费",
-      "description": "配置 Grok 视频生成的每秒单价（USD/秒），留空则使用默认每秒价（grok-imagine-video：480p $0.05/s、720p $0.07/s；video-1.5：480p $0.08/s、720p $0.14/s、1080p $0.25/s）",
-      "independentMultiplier": "视频倍率独立",
-      "videoMultiplier": "视频独立倍率",
-      "modeHint": "视频按秒计费：费用 = 每秒价格 × 时长（1-15 秒，未指定默认 8 秒）。默认叠加当前分组有效倍率；开启独立倍率后改用视频独立倍率。",
-      "finalPricePreview": "最终每秒价格预览",
-      "notConfigured": "未配置",
-      "modelOverridesTitle": "按模型覆盖视频价格",
-      "modelOverridesDescription": "已填写的单元格会覆盖该模型族的平面分辨率价格。video-1.5 的 preview 与 legacy 别名共用同一模型族；留空则回退到平面分辨率价格。"
-    },
-    "compositeRoutes": {
-      "action": "路由",
-      "title": "Composite 路由",
-      "titleWithGroup": "Composite 路由：{name}",
-      "routes": "已保存路由",
-      "empty": "暂无 Composite 路由",
-      "publicModel": "公开模型",
-      "target": "目标",
-      "scope": "范围",
-      "priority": "优先级",
-      "addRoute": "添加路由",
-      "editRoute": "编辑路由",
-      "matchType": "匹配方式",
-      "endpoint": "端点",
-      "targetPlatform": "目标平台",
-      "upstreamModel": "上游模型",
-      "upstreamModelHint": "留空表示透传原始请求模型：前缀匹配下每个命中模型各自原样转发（如 deepseek-v4-flash、deepseek-v4-pro 分别转发）；填写则所有命中请求都固定转发该模型。",
-      "notes": "备注",
-      "enabled": "启用",
-      "preview": "预览",
-      "matched": "已匹配",
-      "notMatched": "未匹配",
-      "publicModelRequired": "请输入公开模型",
-      "routeCreated": "Composite 路由已创建",
-      "routeUpdated": "Composite 路由已更新",
-      "routeDeleted": "Composite 路由已删除",
-      "failedToLoad": "加载 Composite 路由失败",
-      "failedToSave": "保存 Composite 路由失败",
-      "failedToDelete": "删除 Composite 路由失败",
-      "failedToPreview": "预览 Composite 路由失败",
-      "deleteConfirm": "确定删除此 Composite 路由？",
-      "endpoints": {
-        "any": "任意",
-        "messages": "Messages",
-        "countTokens": "Count Tokens",
-        "responses": "Responses",
-        "chatCompletions": "Chat Completions",
-        "embeddings": "Embeddings",
-        "images": "Images",
-        "gemini": "Gemini 原生"
-      },
-      "match": {
-        "exact": "精确",
-        "prefix": "前缀"
-      },
-      "sources": {
-        "route": "路由",
-        "detector": "内置识别"
-      }
-    },
-    "openaiLive": {
-      "title": "OpenAI Live",
-      "allow": "允许访问 Live",
-      "hint": "启用后，此 OpenAI 分组的 API Key 可以创建并控制 Live 语音会话。默认关闭。运行 Sub2API 的服务端必须是 Apple Silicon Mac，并安装官方 ChatGPT App；客户端平台不受限制。",
-      "unsupportedTitle": "当前服务端不支持 Live",
-      "unsupportedMessage": "当前 Sub2API 服务端无法生成 Live 所需的设备证明，即使开启也不能使用。是否仍然开启？",
-      "enableAnyway": "仍然开启"
-    },
-    "explicitPricing": {
-      "title": "Grok 搜索与 Voice 定价",
-      "description": "分组级 web_search（每千次）与 Voice realtime / TTS / STT 单价（USD）。留空表示未配置。",
-      "searchPricePer1k": "搜索每千次价格（USD）",
-      "pricePlaceholder": "可选"
-    },
-    "modelPricing": {
-      "title": "分组逐模型定价",
-      "description": "匹配模型后覆盖渠道和内置价格。长上下文阶梯沿用官方/预设价卡，无需再手填区间。音频可用按次层级配置 realtime、tts、stt。",
-      "longContext": "启用长上下文阶梯定价",
-      "longContextHint": "勾选后按渠道区间或官方预设阶梯计费；关闭后默认按第一档，账号显式开启时除外。",
-      "add": "添加模型价格"
-    },
-    "voicePricing": {
-      "title": "Grok Voice 定价",
-      "description": "分组级 Voice realtime / TTS / STT 单价（USD）。留空表示未配置。",
-      "audioRealtimePerMin": "Realtime 每分钟价格（USD）",
-      "audioTtsPerMillionChars": "TTS 每百万字符价格（USD）",
-      "audioSttPerHour": "STT 每小时价格（USD）",
-      "pricePlaceholder": "可选"
-    },
-    "profitControl": {
-      "enable": "启用利润控制",
-      "enabledHint": "调度时仅允许\"账号倍率 ≤ 请求实际下游倍率 ×（1 − 最低毛利率 − 安全缓冲）\"的账号进入候选池；账号倍率可手工维护或由探测同步，既有排序、粘性与熔断在合格账号间照常工作。图片/视频调度暂不参与。",
-      "disabledHint": "关闭后调度不做利润过滤，账号倍率高于下游倍率的账号也会被选中，可能产生亏损请求。",
-      "minMargin": "最低毛利率（%）",
-      "minMarginHint": "百分比输入，如 30 表示 30%；后端按小数存储",
-      "safetyBuffer": "安全缓冲（%）",
-      "safetyBufferHint": "与最低毛利率相加后从下游倍率中扣除，默认 0",
-      "marginRangeError": "最低毛利率应在 0 到 99.99 之间",
-      "bufferRangeError": "安全缓冲应在 0 到 99.99 之间",
-      "sumTooHigh": "最低毛利率与安全缓冲之和必须小于 100%，否则将排除全部账号"
-    },
-    "i18nField": {
-      "default": "默认",
-      "add": "新增 {language} 版",
-      "edit": "编辑 {language} 版",
-      "placeholder": "{language} 版，留空则显示默认内容"
+    "operations": {
+      "concurrency": "每用户在本分组的并发上限",
+      "concurrencyHint": "0 表示不增加限制。同一用户的多个 Key 共用额度，仍受用户总并发限制。",
+      "fallback": "无可用账号时借用分组",
+      "fallbackHint": "仅在本组没有可用账号时尝试一次，继续按本组价格和订阅计费。并发满或系统错误不触发借用。",
+      "disabled": "关闭",
+      "reload": "分组加载失败，点击重试"
     }
   }
 }
