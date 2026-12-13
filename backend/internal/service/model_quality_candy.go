@@ -7,19 +7,61 @@ import (
 )
 
 const qualityCandyNumberPattern = `(?:[0-9零一二两三四五六七八九十百]+|\(\s*[0-9零一二两三四五六七八九十百]+\s*\)|（\s*[0-9零一二两三四五六七八九十百]+\s*）)`
-const qualityCandyBarePattern = `(` + qualityCandyNumberPattern + `)\s*(?:颗|个)?(?:糖果)?[。.!！]?`
+const qualityCandyBarePattern = `(` + qualityCandyNumberPattern + `)\s*(?:颗|个)?(?:糖果)?\s*[。.!！]?`
 
 var (
-	qualityCandyUnits       = regexp.MustCompile(`\\(?:text|mathrm)\{\s*(个|颗|糖果)\s*\}`)
-	qualityCandyBox         = regexp.MustCompile(`(?:\\boxed\{\s*)+([0-9零一二两三四五六七八九十百]+\s*(?:个|颗)?(?:糖果)?)(?:\s*\})+`)
+	qualityCandyMathToken   = regexp.MustCompile(`\\(?:boxed|fbox|mathbf|mathrm|mathit|mathsf|boldsymbol|bm|text|textrm|textbf)\s*\{|[{}]`)
+	qualityCandyMathSpace   = regexp.MustCompile(`\\(?:[,;:! ]|quad\b|qquad\b|thinspace\b)`)
+	qualityCandyUnit        = regexp.MustCompile(`^(?:(?:个|颗)(?:糖果)?|糖果)$`)
 	qualityCandyDisplay     = regexp.MustCompile(`(?m)^[ \t]*\[\s*\n[ \t]*(` + qualityCandyBarePattern + `)\s*\n[ \t]*\][ \t]*\r?$`)
 	qualityCandyAnswer      = regexp.MustCompile(`(?i)^((?:(?:因此|所以|故|综上所述|综上|由此可知|总之)[，,:： ]*)?)((?:最终|最后)?(?:答案|结论)(?:应该是|应为|是|为)?|(?:所求(?:的)?)?(?:最少|最小|至少)(?:需要|要)?(?:取出|抽取|取|拿出)?(?:的)?(?:(?:总数|数量)(?:应该是|应为|是|为)?)?|the (?:final )?answer is|minimum is)([ ：:=]*)(?:需要|取出|抽取|取)?\s*(` + qualityCandyNumberPattern + `)?(.*)$`)
 	qualityCandyBare        = regexp.MustCompile(`^` + qualityCandyBarePattern + `$`)
 	qualityCandyAlternative = regexp.MustCompile(`(?:^|[，,])\s*(?:或|还是|也可能)`)
 	qualityCandyTail        = regexp.MustCompile(`^\s*(?:颗|个)?(?:糖果)?\s*(?:[.!！]?$|[，,。；;：:].*)$`)
 	qualityCandyShapeCount  = regexp.MustCompile(`^\s*(?:颗|个)\s*(?:圆形|五角星形)`)
-	qualityCandyProofSum    = regexp.MustCompile(`^[0-9]+(?:\s*\+\s*[0-9]+)+\s*=\s*[0-9]+\s*(?:颗|个)?(?:糖果)?[.!！]?$`)
+	qualityCandyProofSum    = regexp.MustCompile(`^[0-9]+(?:\s*\+\s*[0-9]+)+\s*=\s*[0-9]+\s*(?:颗|个)?(?:糖果)?\s*[.!！]?$`)
 )
+
+// 按成对的排版命令展开数字或单位。算式、多个数字和未闭合的公式原样交给判定器。
+func qualityCandyPlainMath(text string) string {
+	text = qualityCandyMathSpace.ReplaceAllString(text, " ")
+	var out strings.Builder
+	start, depth, cursor := 0, 0, 0
+	for _, token := range qualityCandyMathToken.FindAllStringIndex(text, -1) {
+		switch text[token[0]] {
+		case '\\':
+			if depth == 0 {
+				start = token[0]
+			}
+			depth++
+			continue
+		case '{':
+			// 未识别的命令可能改变数值，如 \sqrt，不能当作排版去掉。
+			depth = 0
+			continue
+		}
+		if depth == 0 {
+			continue
+		}
+		depth--
+		if depth != 0 {
+			continue
+		}
+		plain := qualityCandyMathToken.ReplaceAllString(text[start:token[1]], " ")
+		plain = strings.Join(strings.Fields(plain), " ")
+		if !qualityCandyBare.MatchString(plain) && !qualityCandyUnit.MatchString(plain) {
+			continue
+		}
+		out.WriteString(text[cursor:start])
+		// 保留相邻数字的边界，避免把两个独立的数字拼成一个答案。
+		out.WriteByte(' ')
+		out.WriteString(plain)
+		out.WriteByte(' ')
+		cursor = token[1]
+	}
+	out.WriteString(text[cursor:])
+	return out.String()
+}
 
 // 只识别明确结论或独立答案，不把证明中出现的 21 当作答对。
 func qualityCandyFinalAnswer(text string) (int, bool) {
@@ -30,15 +72,8 @@ func qualityCandyFinalAnswer(text string) (int, bool) {
 		return r
 	}, text)
 	text = strings.ReplaceAll(text, `\\`, `\`)
-	text = qualityCandyUnits.ReplaceAllString(text, "$1")
-	text = qualityCandyBox.ReplaceAllStringFunc(text, func(box string) string {
-		// 只解开完整包裹同一个数字的各层 \boxed，保留不完整的结论供歧义判定。
-		if strings.Count(box, "{") != strings.Count(box, "}") {
-			return box
-		}
-		return qualityCandyBox.FindStringSubmatch(box)[1]
-	})
 	text = strings.NewReplacer("*", "", "_", "", "`", "", "$", "", `\(`, "", `\)`, "", `\[`, "", `\]`, "").Replace(text)
+	text = qualityCandyPlainMath(text)
 	text = qualityCandyDisplay.ReplaceAllString(text, "$1")
 	answer, priority, found, ambiguous := 0, 0, false, false
 	continuationRank := 0

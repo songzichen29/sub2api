@@ -61,6 +61,16 @@ func TestQualityCandyAnswerOnly(t *testing.T) {
 		{"inline math", `**最少取 \(21\) 个。**`, "normal"},
 		{"display math", "最终答案为\n\\[\n\\boxed{21\\text{ 个}}。\n\\]", "normal"},
 		{"boxed", `\(\boxed{21}\) 个。`, "normal"},
+		{"mixed number and unit styles", `最终答案为 \boxed{\mathbf{21}\,\text{ 个}}。`, "normal"},
+		{"bold outer style", `最终答案为 \boldsymbol{\boxed{\mathrm{21}\text{颗糖果}}}。`, "normal"},
+		{"styled wrong answer", `最终答案为 \boxed{\mathbf{22\text{ 个}}}。`, "degraded"},
+		{"styled display conclusion", "最终答案：最少取 21 个。\n因此，所求最少数量为\n\\[\n\\boxed{\\mathbf{21\\text{ 个}}}\n\\]", "normal"},
+		{"styled conflict", "最终答案为21个。\n因此，所求最少数量为\n\\[\n\\boxed{\\mathbf{22\\text{ 个}}}\n\\]", "unknown"},
+		{"styled alternatives", `最终答案为21个。最终答案为 \boxed{\mathbf{21}\text{ 或 }22}。`, "unknown"},
+		{"styled sum is not an integer", `最终答案为 \boxed{\mathbf{9+12=21\text{ 个}}}。`, "unknown"},
+		{"styled operation", `最终答案为 \boxed{\sqrt{21}}。`, "unknown"},
+		{"separate styled digits", `最终答案为 \mathbf{2}\boxed{1}。`, "unknown"},
+		{"unclosed mixed styles", `最终答案为21个。最终答案为 \boxed{\mathbf{21}。`, "unknown"},
 		{"nested boxes", `最终答案为 \boxed{\boxed{\boxed{21\text{ 个}}}}。`, "normal"},
 		{"wrong nested boxes", `最终答案为 \boxed{\boxed{22}} 个。`, "degraded"},
 		{"conflicting nested boxes", "最终答案为21个。\n所以最少需要取：\n[\n\\boxed{\\boxed{22}}\n]", "unknown"},
@@ -112,6 +122,46 @@ func TestQualityCandyAnswerOnly(t *testing.T) {
 			require.Equal(t, "answer", result.Assessment.Checks[0].ID)
 		})
 	}
+}
+
+func TestModelQualityCandyReportedBoldConclusion(t *testing.T) {
+	const answer = `最终答案：最少取 21 个。
+
+具体取法：取 9 个圆形糖果和 12 个五角星形糖果。
+
+一、证明取 21 个一定足够
+所以取
+
+[
+\boxed{9+12=21\text{ 个}}
+]
+
+一定足够。
+
+二、证明取 20 个不能保证
+此时五角星形糖果的数量为
+
+[
+20-x\leq 4。
+]
+
+所以取出的五角星形糖果全部是西瓜味，同样无法组成符合要求的糖果对。
+
+三、结论
+取 21 个，有一种取法能够保证成功；
+取 20 个，无论采用什么取法，都存在失败的可能。
+因此，所求最少数量为
+
+[
+\boxed{\mathbf{21\text{ 个}}}
+]`
+	s, _, client, run := qualityFixture()
+	client.result.Text = answer
+	s.step(context.Background(), run)
+	require.Equal(t, "succeeded", run.Status)
+	require.Equal(t, "normal", run.Verdict, run.Reason)
+	require.Equal(t, 2, run.Result.Assessment.Checks[0].Score)
+	require.Equal(t, answer, run.Result.Answer)
 }
 
 func TestQualityCandyReportedDoubleBox(t *testing.T) {
