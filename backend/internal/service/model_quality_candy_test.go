@@ -61,6 +61,15 @@ func TestQualityCandyAnswerOnly(t *testing.T) {
 		{"inline math", `**最少取 \(21\) 个。**`, "normal"},
 		{"display math", "最终答案为\n\\[\n\\boxed{21\\text{ 个}}。\n\\]", "normal"},
 		{"boxed", `\(\boxed{21}\) 个。`, "normal"},
+		{"nested boxes", `最终答案为 \boxed{\boxed{\boxed{21\text{ 个}}}}。`, "normal"},
+		{"wrong nested boxes", `最终答案为 \boxed{\boxed{22}} 个。`, "degraded"},
+		{"conflicting nested boxes", "最终答案为21个。\n所以最少需要取：\n[\n\\boxed{\\boxed{22}}\n]", "unknown"},
+		{"unclosed nested box", `最终答案为 \boxed{\boxed{21}。`, "unknown"},
+		{"nested boxed expression", `最终答案为 \boxed{\boxed{20+1}}。`, "unknown"},
+		{"literal display brackets", "最终答案为\n[\n\\boxed{21\\text{ 个}}\n]", "normal"},
+		{"unclosed display brackets", "最终答案为\n[\n21", "unknown"},
+		{"display alternatives", "最终答案为\n[\n21或22\n]", "unknown"},
+		{"display proof only", "推导过程\n[\n\\boxed{\\boxed{21}}\n]\n继续分析", "unknown"},
 		{"Chinese number", "答案：二十一个糖果。", "normal"},
 		{"full width", "答案为２１颗糖果。", "normal"},
 		{"English", "The final answer is 21.", "normal"},
@@ -102,6 +111,36 @@ func TestQualityCandyAnswerOnly(t *testing.T) {
 			require.Len(t, result.Assessment.Checks, 1)
 			require.Equal(t, "answer", result.Assessment.Checks[0].ID)
 		})
+	}
+}
+
+func TestQualityCandyReportedDoubleBox(t *testing.T) {
+	const answer = `**最终答案：最少取 (\boxed{21}) 个。**
+
+取法是：圆形取9个，五角星形取12个。
+
+因此，
+\[
+\boxed{9+12=21\text{ 个一定足够。}}
+\]
+
+二、证明取20个不能保证
+以上三种情况覆盖了所有取20个的方案，所以取20个不能保证成功。
+
+三、结论
+充分性：取9个圆形、12个五角星形，共21个，一定成功。
+必要性：只取20个，无论怎样选择形状，都存在失败的可能。
+所以最少需要取：
+
+`
+	for _, formula := range []string{
+		"\\[\n\\boxed{\\boxed{21\\text{ 个}}}\n\\]",
+		"[\n\\boxed{\\boxed{21\\text{ 个}}}\n]",
+	} {
+		result := &ModelQualityResult{Answer: answer + formula}
+		verdict, reason := assessQualityCandy(result)
+		require.Equal(t, "normal", verdict, reason)
+		require.Equal(t, 2, result.Assessment.Checks[0].Score)
 	}
 }
 

@@ -7,12 +7,14 @@ import (
 )
 
 const qualityCandyNumberPattern = `(?:[0-9零一二两三四五六七八九十百]+|\(\s*[0-9零一二两三四五六七八九十百]+\s*\)|（\s*[0-9零一二两三四五六七八九十百]+\s*）)`
+const qualityCandyBarePattern = `(` + qualityCandyNumberPattern + `)\s*(?:颗|个)?(?:糖果)?[。.!！]?`
 
 var (
 	qualityCandyUnits       = regexp.MustCompile(`\\(?:text|mathrm)\{\s*(个|颗|糖果)\s*\}`)
-	qualityCandyBox         = regexp.MustCompile(`\\boxed\{\s*([0-9零一二两三四五六七八九十百]+\s*(?:个|颗)?(?:糖果)?)\s*\}`)
+	qualityCandyBox         = regexp.MustCompile(`(?:\\boxed\{\s*)+([0-9零一二两三四五六七八九十百]+\s*(?:个|颗)?(?:糖果)?)(?:\s*\})+`)
+	qualityCandyDisplay     = regexp.MustCompile(`(?m)^[ \t]*\[\s*\n[ \t]*(` + qualityCandyBarePattern + `)\s*\n[ \t]*\][ \t]*\r?$`)
 	qualityCandyAnswer      = regexp.MustCompile(`(?i)^((?:(?:因此|所以|故|综上所述|综上|由此可知|总之)[，,:： ]*)?)((?:最终|最后)?(?:答案|结论)(?:应该是|应为|是|为)?|(?:所求(?:的)?)?(?:最少|最小|至少)(?:需要|要)?(?:取出|抽取|取|拿出)?(?:的)?(?:(?:总数|数量)(?:应该是|应为|是|为)?)?|the (?:final )?answer is|minimum is)([ ：:=]*)(?:需要|取出|抽取|取)?\s*(` + qualityCandyNumberPattern + `)?(.*)$`)
-	qualityCandyBare        = regexp.MustCompile(`^(` + qualityCandyNumberPattern + `)\s*(?:颗|个)?(?:糖果)?[。.!！]?$`)
+	qualityCandyBare        = regexp.MustCompile(`^` + qualityCandyBarePattern + `$`)
 	qualityCandyAlternative = regexp.MustCompile(`(?:^|[，,])\s*(?:或|还是|也可能)`)
 	qualityCandyTail        = regexp.MustCompile(`^\s*(?:颗|个)?(?:糖果)?\s*(?:[.!！]?$|[，,。；;：:].*)$`)
 	qualityCandyShapeCount  = regexp.MustCompile(`^\s*(?:颗|个)\s*(?:圆形|五角星形)`)
@@ -29,8 +31,15 @@ func qualityCandyFinalAnswer(text string) (int, bool) {
 	}, text)
 	text = strings.ReplaceAll(text, `\\`, `\`)
 	text = qualityCandyUnits.ReplaceAllString(text, "$1")
-	text = qualityCandyBox.ReplaceAllString(text, "$1")
+	text = qualityCandyBox.ReplaceAllStringFunc(text, func(box string) string {
+		// 只解开完整包裹同一个数字的各层 \boxed，保留不完整的结论供歧义判定。
+		if strings.Count(box, "{") != strings.Count(box, "}") {
+			return box
+		}
+		return qualityCandyBox.FindStringSubmatch(box)[1]
+	})
 	text = strings.NewReplacer("*", "", "_", "", "`", "", "$", "", `\(`, "", `\)`, "", `\[`, "", `\]`, "").Replace(text)
+	text = qualityCandyDisplay.ReplaceAllString(text, "$1")
 	answer, priority, found, ambiguous := 0, 0, false, false
 	continuationRank := 0
 	lines := strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '。' || r == '；' || r == ';' })
