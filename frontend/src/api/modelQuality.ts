@@ -39,6 +39,7 @@ export interface QualityRun {
   cancel_requested: boolean
   stats_24h?: QualityStats
   result?: {
+    candy?: { proof: string; final_answer: number | null; expected_answer: number }
     answer?: string
     html?: string
     source?: string

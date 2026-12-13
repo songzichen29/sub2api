@@ -26,7 +26,7 @@ type qualityTestRepo struct {
 	resultScope               []string
 	deleted                   string
 	resultBenchmark           string
-	recentStats               map[string]ModelQualityStats
+	recentStats               map[ModelQualityStatsKey]ModelQualityStats
 	statsPlan                 string
 	statsNow                  time.Time
 }
@@ -87,7 +87,7 @@ func (r *qualityTestRepo) PlanResults(_ context.Context, planID, batchID, exclud
 	r.resultLimit, r.resultOffset = limit, offset
 	return r.results, nil
 }
-func (r *qualityTestRepo) RecentStats(_ context.Context, planID string, now time.Time) (map[string]ModelQualityStats, error) {
+func (r *qualityTestRepo) RecentStats(_ context.Context, planID string, now time.Time) (map[ModelQualityStatsKey]ModelQualityStats, error) {
 	r.statsPlan, r.statsNow = planID, now
 	return r.recentStats, nil
 }
@@ -205,7 +205,7 @@ type qualityTestClient struct {
 
 func (c *qualityTestClient) Complete(_ context.Context, cred qualityCredentials, req qualityCompletionRequest) (*qualityCompletion, error) {
 	c.request, c.credential = req, cred
-	if req.Schema == nil {
+	if req.Instructions == "" {
 		c.creates++
 		return c.result, c.err
 	}
@@ -216,9 +216,14 @@ func (c *qualityTestClient) Complete(_ context.Context, cred qualityCredentials,
 	if c.judgment != "" {
 		return &qualityCompletion{Text: c.judgment}, nil
 	}
-	ids := req.Schema["properties"].(map[string]any)["checks"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)["id"].(map[string]any)["enum"].([]string)
+	var request struct {
+		Benchmark string `json:"benchmark"`
+	}
+	if err := json.Unmarshal([]byte(req.Input), &request); err != nil {
+		return nil, err
+	}
 	checks := []ModelQualityCheck{}
-	for _, id := range ids {
+	for id := range qualityRubric(request.Benchmark) {
 		checks = append(checks, ModelQualityCheck{ID: id, Score: 2, Evidence: "explicit evidence for " + id})
 	}
 	b, _ := json.Marshal(map[string]any{"confidence": 0.95, "reason": "根据具体实现完成了任务", "checks": checks})
@@ -233,9 +238,9 @@ func (k qualityTestKeys) ListByUserID(context.Context, int64, pagination.Paginat
 func qualityFixture() (*ModelQualityService, *qualityTestRepo, *qualityTestClient, *ModelQualityRun) {
 	groupID := int64(12)
 	p := &ModelQualityPlan{ID: "plan", GroupID: groupID, OwnerID: 3, PublicVisible: true, Config: ModelQualityConfig{APIKeyID: 9, BaseURL: "https://our.example/custom/v1", Model: "our-model", Benchmark: "candy", ReasoningEffort: "high"}}
-	r := &ModelQualityRun{ID: "run", PlanID: p.ID, Status: "queued", Verdict: "pending", StartedAt: time.Now(), Target: ModelQualityTarget{GroupID: groupID, Model: "our-model", Benchmark: "candy", BenchmarkVersion: qualityBenchmarkVersion, JudgeModel: "gpt-6-luna"}}
+	r := &ModelQualityRun{ID: "run", PlanID: p.ID, Status: "queued", Verdict: "pending", StartedAt: time.Now(), Target: ModelQualityTarget{GroupID: groupID, Model: "our-model", Benchmark: "candy", JudgeModel: "gpt-6-luna"}}
 	repo := &qualityTestRepo{plan: p, plans: []*ModelQualityPlan{p}, run: r}
-	c := &qualityTestClient{result: &qualityCompletion{Text: "最终答案21，9圆+12星。", DurationMS: 123}}
+	c := &qualityTestClient{result: &qualityCompletion{Text: `{"proof":"9圆+12星。","final_answer":21}`, DurationMS: 123}}
 	s := &ModelQualityService{repo: repo, keys: qualityTestKeys{key: &APIKey{ID: 9, UserID: 3, Name: "测试降智", GroupID: &groupID, Key: "private-test-key", Status: StatusActive}}, groups: qualityTestGroups{}, channels: qualityTestChannels{}, visibility: qualityTestVisibility{groups: []Group{{ID: groupID}}}, generator: c, judge: c, judgeOrigin: "http://127.0.0.1:8080/v1", judgeKeyName: "测试降智", judgeModel: "gpt-6-luna"}
 	return s, repo, c, r
 }
@@ -248,7 +253,7 @@ func qualityJudgedFixture() (*ModelQualityService, *qualityTestRepo, *qualityTes
 
 func TestModelQualityLifecycleAndPrivateResult(t *testing.T) {
 	s, repo, c, r := qualityFixture()
-	c.result.Text = "最终答案21。private-test-key https://our.example/custom/v1"
+	c.result.Text = `{"proof":"private\u002dtest-key https:\/\/our.example/custom/v1","final_answer":21}`
 	s.step(context.Background(), r)
 	require.Equal(t, 1, c.creates)
 	require.Equal(t, "our-model", c.request.Model)
@@ -256,7 +261,7 @@ func TestModelQualityLifecycleAndPrivateResult(t *testing.T) {
 	require.Equal(t, "submitting", repo.saved[0].Status)
 	require.Equal(t, "succeeded", r.Status)
 	require.Equal(t, "complete", r.Phase)
-	require.Contains(t, r.Result.Answer, "[REDACTED]")
+	require.Contains(t, r.Result.Candy.Proof, "[REDACTED]")
 	s.step(context.Background(), r)
 	require.Equal(t, 1, c.creates)
 	require.Zero(t, c.gets)
@@ -339,7 +344,11 @@ func TestModelQualityRestartAndFailure(t *testing.T) {
 }
 func TestModelQualityVisibility(t *testing.T) {
 	s, repo, _, run := qualityFixture()
-	repo.recentStats = map[string]ModelQualityStats{"a": {Total: 10, Passed: 6, Failed: 1, Errors: 2, Unknown: 1}, "b": {Total: 2, Passed: 1, Errors: 1}}
+	repo.recentStats = map[ModelQualityStatsKey]ModelQualityStats{
+		{ConfigID: "a"}: {Total: 10, Passed: 6, Failed: 1, Errors: 2, Unknown: 1},
+		{ConfigID: "b"}: {Total: 2, Passed: 1, Errors: 1},
+		{ConfigID: "a", CandyVersion: qualityBenchmarkVersion}: {Total: 4, Unknown: 4},
+	}
 	list, err := s.List(context.Background(), 42, false)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
@@ -456,9 +465,9 @@ func TestModelQualityMultipleModelsAndModesInOneRound(t *testing.T) {
 
 func TestModelQualityPlanResultsIsolateRoundAndHistory(t *testing.T) {
 	s, repo, _, _ := qualityFixture()
-	repo.recentStats = map[string]ModelQualityStats{
-		"low":  {Total: 30, Passed: 10, Failed: 5, Errors: 10, Unknown: 5},
-		"high": {Total: 10, Passed: 9, Failed: 1},
+	repo.recentStats = map[ModelQualityStatsKey]ModelQualityStats{
+		{ConfigID: "low"}:  {Total: 30, Passed: 10, Failed: 5, Errors: 10, Unknown: 5},
+		{ConfigID: "high"}: {Total: 10, Passed: 9, Failed: 1},
 	}
 	repo.dimensions = []ModelQualityDimension{{Model: "old-model", Benchmark: "creative"}, {Model: "model-b", Benchmark: "candy"}, {Model: "old-model", Benchmark: "future-mode"}}
 	for i := 0; i < 13; i++ {
@@ -472,15 +481,15 @@ func TestModelQualityPlanResultsIsolateRoundAndHistory(t *testing.T) {
 	require.Equal(t, []string{"plan", "batch-1", "", "old-model", "creative"}, repo.resultScope)
 	require.Len(t, result.Items, 12)
 	require.True(t, result.HasMore)
-	require.Equal(t, repo.recentStats["low"], *result.Items[0].Stats24H)
-	require.Equal(t, repo.recentStats["high"], *result.Items[1].Stats24H)
+	require.Equal(t, repo.recentStats[ModelQualityStatsKey{ConfigID: "low"}], *result.Items[0].Stats24H)
+	require.Equal(t, repo.recentStats[ModelQualityStatsKey{ConfigID: "high"}], *result.Items[1].Stats24H)
 	require.Equal(t, "plan", repo.statsPlan)
 	require.WithinDuration(t, time.Now(), repo.statsNow, time.Second)
 	result, err = s.PlanResults(context.Background(), "plan", "", "batch-1", "old-model", "future-mode", 42, false, 2)
 	require.NoError(t, err)
 	require.Equal(t, []string{"plan", "", "batch-1", "old-model", "future-mode"}, repo.resultScope)
 	require.Equal(t, 12, repo.resultOffset)
-	require.Equal(t, repo.recentStats["low"], *result.Items[0].Stats24H)
+	require.Equal(t, repo.recentStats[ModelQualityStatsKey{ConfigID: "low"}], *result.Items[0].Stats24H)
 	require.Equal(t, "plan", repo.statsPlan)
 	_, err = s.PlanResults(context.Background(), "other-plan", "batch-1", "", "", "", 42, false, 1)
 	require.ErrorIs(t, err, ErrQualityNotFound)

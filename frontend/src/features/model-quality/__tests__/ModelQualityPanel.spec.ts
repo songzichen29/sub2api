@@ -25,13 +25,43 @@ async function render() {
   await flushPromises()
 }
 describe('model quality results', () => {
-  it('uses only the 24h stats and includes errors in the denominator', async () => {
+  it('uses only conclusive 24h results for accuracy and reports the valid count once', async () => {
     await render()
     expect(api.list).toHaveBeenCalledWith(false)
-    expect(wrapper.find('[data-plan-success-rate]').text()).toContain('60.0%')
-    expect(wrapper.find('[data-plan-success-rate]').text()).toContain('(6/10)')
+    expect(wrapper.find('[data-plan-success-rate]').text()).toContain('85.7%')
+    expect(wrapper.find('[data-plan-success-rate]').text()).toContain('modelQuality.samples:{"count":7}')
+    expect(wrapper.findAll('[data-quality-success-rate]')).toHaveLength(1)
     expect(wrapper.text()).not.toContain('modelQuality.caveat')
     expect(wrapper.text()).not.toContain('modelQuality.run')
+  })
+  it('shows the checked answer and sanitized proof in both views without judge labels', async () => {
+    await render()
+    const items = [21, 0, null].map((answer, index) => ({
+      ...plan.recent[0], id: `c${index}`, target: { ...plan.target, benchmark_version: 'candy-v2' },
+      verdict: ['normal', 'degraded', 'unknown'][index], stats_24h: plan.stats_24h,
+      result: {
+        candy: { proof: '**9 + 12** <img src=x onerror=alert(1)>', final_answer: answer, expected_answer: 21 },
+        source: 'candy-v2:answer_exact', duration_ms: 1000,
+        assessment: { basis: 'answer_exact', version: 'candy-v2', checks: [{ id: 'answer', score: [2, 0, 1][index] }] },
+      },
+    }))
+    api.planResults.mockResolvedValue({ items, model: 'test-model', models: ['test-model'], benchmark: 'candy', benchmarks: ['candy'], has_more: false })
+    await wrapper.find('[data-run-id="r1"]').trigger('click'); await flushPromises()
+    const card = wrapper.find('[data-result-card="c0"]')
+    expect(card.find('[data-final-answer]').text()).toContain('modelQuality.candyFinalAnswer:{"count":21}')
+    expect(card.find('.quality-answer strong').text()).toBe('9 + 12')
+    expect(card.find('details').text()).toContain('candy-v2')
+    expect(card.find('details').text()).toContain('2/2')
+    expect(card.find('details').text()).not.toContain('modelQuality.judge')
+    expect(card.find('[data-quality-rate-details]').text()).toContain('70.0% (7/10)')
+    expect(card.find('[data-quality-rate-details]').text()).toContain('60.0% (6/10)')
+    expect(wrapper.find('[data-result-card="c1"] [data-final-answer]').text()).toContain('"count":0')
+    expect(wrapper.find('[data-result-card="c2"] [data-final-answer]').text()).toBe('modelQuality.noFinalAnswer')
+    await card.find('[data-expand-run]').trigger('click')
+    expect(wrapper.find('[data-quality-expanded] [data-final-answer]').text()).toEqual(card.find('[data-final-answer]').text())
+    expect(wrapper.find('[data-quality-expanded] strong').text()).toBe('9 + 12')
+    expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('final_answer')
   })
   it('keeps generated HTML out of the parent document and exposes its source', async () => {
     await render()

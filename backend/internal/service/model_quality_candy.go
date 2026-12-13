@@ -1,11 +1,63 @@
 package service
 
 import (
+	"encoding/json"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
 )
 
+const qualityCandyExpected = 21
+
+// 只读取协议字段。证明中可能有中间数值、反例和任意排版，不参与核对。
+func parseQualityCandy(text string) (*ModelQualityCandyAnswer, error) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(text), &fields) != nil || fields == nil {
+		return nil, errors.New("需要单个完整 JSON 对象，请检查渠道是否支持结构化输出")
+	}
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	if err := qualityCheckJSONValue(decoder, 0); err != nil {
+		return nil, err
+	}
+	if fields["proof"] == nil || fields["final_answer"] == nil {
+		return nil, errors.New("必须同时返回 proof 和 final_answer")
+	}
+	if len(fields) != 2 {
+		return nil, errors.New("包含协议之外的字段")
+	}
+	answer := &ModelQualityCandyAnswer{ExpectedAnswer: qualityCandyExpected}
+	if string(fields["proof"]) == "null" || json.Unmarshal(fields["proof"], &answer.Proof) != nil {
+		return nil, errors.New("proof 必须是字符串")
+	}
+	if json.Unmarshal(fields["final_answer"], &answer.FinalAnswer) != nil {
+		return nil, errors.New("final_answer 必须是整数或 null")
+	}
+	return answer, nil
+}
+
+func assessStructuredCandy(result *ModelQualityResult) (string, string) {
+	answer := result.Candy.FinalAnswer
+	verdict, score, confidence := "unknown", 1, 0.0
+	reason := "模型未给出确定答案（final_answer 为 null）"
+	if answer != nil {
+		verdict, score, confidence = "degraded", 0, 1
+		reason = "模型答案 " + strconv.Itoa(*answer) + "，标准答案 " + strconv.Itoa(qualityCandyExpected)
+		if *answer == qualityCandyExpected {
+			verdict, score = "normal", 2
+			reason = "模型答案与标准答案一致：" + strconv.Itoa(qualityCandyExpected)
+		}
+	}
+	result.Source = qualityCandyVersion + ":answer_exact"
+	result.Assessment = &ModelQualityAssessment{
+		Version: qualityCandyVersion, Basis: "answer_exact", Confidence: confidence,
+		Checks: []ModelQualityCheck{{ID: "answer", Score: score, Evidence: reason}},
+	}
+	return verdict, reason
+}
+
+// 以下自由文本解析仅用于升级前已保存、尚未评分的旧答案。
 const qualityCandyNumberPattern = `(?:[0-9零一二两三四五六七八九十百]+|\(\s*[0-9零一二两三四五六七八九十百]+\s*\)|（\s*[0-9零一二两三四五六七八九十百]+\s*）)`
 const qualityCandyBarePattern = `(` + qualityCandyNumberPattern + `)\s*(?:颗|个)?(?:糖果)?\s*[。.!！]?`
 

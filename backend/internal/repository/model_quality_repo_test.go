@@ -327,15 +327,19 @@ func TestModelQualityRecentStatsUse24HoursAndSeparateConfigurations(t *testing.T
 	mock.ExpectQuery(`SELECT config_id, target_json, COUNT\(\*\), .* FROM model_quality_runs WHERE plan_id = \? AND finished_at >= \? AND finished_at <= \? GROUP BY config_id, target_json$`).
 		WithArgs("plan", now.Add(-24*time.Hour), now).
 		WillReturnRows(sqlmock.NewRows([]string{"config", "target", "total", "normal", "degraded", "error", "unknown"}).
+			AddRow("candy", `{"benchmark":"candy","benchmark_version":"native-v1"}`, 2, 0, 0, 1, 1).
+			AddRow("candy", `{"benchmark":"candy","benchmark_version":"candy-v2"}`, 3, 2, 1, 0, 0).
 			AddRow(high, `{}`, 10, 9, 1, 0, 0).
 			AddRow(high, `{"monitor_name":"renamed"}`, 10, 8, 0, 1, 1).
 			AddRow("", `{"model":"model-a","benchmark":"pelican","reasoning_effort":"high"}`, 2, 1, 0, 1, 0).
 			AddRow("", `{"model":"model-a","benchmark":"pelican","reasoning_effort":"low"}`, 3, 1, 1, 1, 0))
 	stats, err := NewModelQualityRepository(db).RecentStats(context.Background(), "plan", now)
 	require.NoError(t, err)
-	require.Len(t, stats, 2)
-	require.Equal(t, service.ModelQualityStats{Total: 22, Passed: 18, Failed: 1, Errors: 2, Unknown: 1}, stats[high])
-	require.Equal(t, service.ModelQualityStats{Total: 3, Passed: 1, Failed: 1, Errors: 1}, stats[low])
+	require.Len(t, stats, 4)
+	require.Equal(t, service.ModelQualityStats{Total: 2, Errors: 1, Unknown: 1}, stats[service.ModelQualityStatsKey{ConfigID: "candy", CandyVersion: "native-v1"}])
+	require.Equal(t, service.ModelQualityStats{Total: 3, Passed: 2, Failed: 1}, stats[service.ModelQualityStatsKey{ConfigID: "candy", CandyVersion: "candy-v2"}])
+	require.Equal(t, service.ModelQualityStats{Total: 22, Passed: 18, Failed: 1, Errors: 2, Unknown: 1}, stats[service.ModelQualityStatsKey{ConfigID: high}])
+	require.Equal(t, service.ModelQualityStats{Total: 3, Passed: 1, Failed: 1, Errors: 1}, stats[service.ModelQualityStatsKey{ConfigID: low}])
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

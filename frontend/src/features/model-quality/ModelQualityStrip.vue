@@ -13,8 +13,8 @@
         </span>
       </div>
       <div class="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <span class="min-w-0 flex-1 truncate text-xs text-gray-500 dark:text-gray-400" :title="planSummary">{{ planSummary }}</span>
-        <ModelQualitySuccessRate :stats="recentStats" :label="t('modelQuality.last24hRate')" />
+        <span class="min-w-0 flex-1 basis-32 truncate text-xs text-gray-500 dark:text-gray-400" :title="planSummary">{{ planSummary }}</span>
+        <ModelQualitySuccessRate v-if="!hideRate" :stats="recentStats" :candy="plans.every(isCandyPlan)" />
       </div>
       <div v-if="recent.length" class="flex h-5 flex-nowrap gap-[2px]" :aria-label="t('modelQuality.history')">
         <button
@@ -43,8 +43,8 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { QualityBatch, QualityPlan, QualityStats } from '@/api/modelQuality'
 import ModelQualitySuccessRate from './ModelQualitySuccessRate.vue'
-import { qualityBenchmarkLabel, qualityColor, qualityTime, qualityVerdict, qualitySummaryVerdict, type QualitySelection } from './qualityPresentation'
-const props = defineProps<{ plans: QualityPlan[]; showGroup?: boolean }>()
+import { isCandyPlan, qualityBenchmarkLabel, qualityColor, qualityTime, qualityVerdict, qualitySummaryVerdict, type QualitySelection } from './qualityPresentation'
+const props = defineProps<{ plans: QualityPlan[]; showGroup?: boolean; hideRate?: boolean }>()
 const emit = defineEmits<{ select: [selection: QualitySelection] }>()
 const { t } = useI18n()
 const byNewest = (a: QualityBatch, b: QualityBatch) => Date.parse(b.started_at) - Date.parse(a.started_at) || b.id.localeCompare(a.id)

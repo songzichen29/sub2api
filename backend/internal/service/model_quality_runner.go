@@ -87,7 +87,9 @@ func (s *ModelQualityService) step(ctx context.Context, r *ModelQualityRun) {
 		finish("failed", "error", "生成或裁判请求结果不确定，已停止自动重发以避免重复计费")
 		return
 	}
-	if r.Target.BenchmarkVersion != "" && r.Target.BenchmarkVersion != qualityBenchmarkVersion {
+	version := qualityVersion(r.Target.Benchmark)
+	legacyAnswer := r.Target.Benchmark == "candy" && r.Result != nil && (r.Target.BenchmarkVersion == qualityBenchmarkVersion || r.Target.BenchmarkVersion == "")
+	if r.Target.BenchmarkVersion != "" && r.Target.BenchmarkVersion != version && !legacyAnswer {
 		finish("failed", "error", "检测规则版本已变更，请重新发起检测")
 		return
 	}
@@ -141,13 +143,22 @@ func (s *ModelQualityService) step(ctx context.Context, r *ModelQualityRun) {
 	} else {
 		r.JudgeKeyID, r.Target.JudgeModel = 0, ""
 		// 升级前已保存但尚未提交评分的糖果答案可直接完成，不重新生成。
-		if !generating {
+		if legacyAnswer {
 			verdict, reason := assessQualityCandy(r.Result)
 			finish("succeeded", verdict, reason)
 			return
 		}
+		if !generating {
+			if r.Result.Candy == nil {
+				finish("failed", "error", "缺少已保存的结构化糖果答案")
+				return
+			}
+			verdict, reason := assessStructuredCandy(r.Result)
+			finish("succeeded", verdict, reason)
+			return
+		}
 	}
-	r.Target.BenchmarkVersion = qualityBenchmarkVersion
+	r.Target.BenchmarkVersion = version
 	// Once the sanitized artifact is saved, judging depends only on the judge
 	// key/model. Generator credentials, availability and upstream account changes
 	// cannot invalidate that artifact. Account selection belongs to the gateway.
@@ -155,6 +166,9 @@ func (s *ModelQualityService) step(ctx context.Context, r *ModelQualityRun) {
 	request := qualityCompletionRequest{Model: cfg.Model, Effort: cfg.ReasoningEffort, ServiceTier: cfg.ServiceTier, Input: qualityPrompt(cfg.Benchmark), MaxOutputTokens: 24000}
 	client, endpoint, timeout := s.generator, credential, 8*time.Minute
 	if generating {
+		if cfg.Benchmark == "candy" {
+			request.Schema = json.RawMessage(qualityCandySchema)
+		}
 		r.CredentialHash = credential.hash()
 		r.Phase = "generating"
 	} else {
@@ -180,6 +194,12 @@ func (s *ModelQualityService) step(ctx context.Context, r *ModelQualityRun) {
 		finish("cancelled", "unknown", "检测已取消；已发生的用量仍可能计费")
 		return
 	}
+	if generating && completion != nil {
+		r.Result = &ModelQualityResult{Source: version + ":unassessed", DurationMS: completion.DurationMS, InputTokens: completion.InputTokens, OutputTokens: completion.OutputTokens, ReasoningTokens: completion.ReasoningTokens, ServiceTier: completion.ServiceTier}
+		if r.Result.ServiceTier != "default" && r.Result.ServiceTier != "priority" && r.Result.ServiceTier != "ultrafast" {
+			r.Result.ServiceTier = ""
+		}
+	}
 	if err != nil {
 		phase := "生成"
 		if !generating {
@@ -188,9 +208,16 @@ func (s *ModelQualityService) step(ctx context.Context, r *ModelQualityRun) {
 		// Client errors are already sanitized; don't expose injected implementation
 		// errors, upstream response bodies, keys, URLs or source text.
 		reason := phase + "请求失败、超时或响应不完整；未自动重发，不能据此判定降智"
+		var responseErr qualityResponseError
+		if errors.As(err, &responseErr) {
+			reason = phase + "失败：" + responseErr.Error() + "；未自动重发"
+		}
 		var statusErr *qualityHTTPStatusError
 		if errors.As(err, &statusErr) {
 			reason = phase + "请求失败：" + statusErr.Error() + "；不能据此判定降智"
+			if cfg.Benchmark == "candy" && (statusErr.StatusCode == 400 || statusErr.StatusCode == 422) {
+				reason = statusErr.Error() + "；请检查模型和渠道是否支持严格 JSON Schema 输出"
+			}
 		}
 		finish("failed", "error", reason)
 		return
@@ -200,26 +227,25 @@ func (s *ModelQualityService) step(ctx context.Context, r *ModelQualityRun) {
 		return
 	}
 	if generating {
-		text := cleanQualityText(strings.TrimSpace(completion.Text), secrets...)
+		text := strings.TrimSpace(completion.Text)
 		if text == "" || len(text) > qualityMaxArtifactBytes {
 			finish("failed", "error", "生成正文为空或超过大小上限")
 			return
 		}
-		r.Result = &ModelQualityResult{Source: qualityBenchmarkVersion + ":unassessed", DurationMS: completion.DurationMS, InputTokens: completion.InputTokens, OutputTokens: completion.OutputTokens, ReasoningTokens: completion.ReasoningTokens, ServiceTier: completion.ServiceTier}
 		if cfg.Benchmark == "candy" {
-			r.Result.Answer = text
-		} else {
-			r.Result.HTML = qualityStripFence(text)
-		}
-		r.Status, r.Phase, r.Reason = "running", "classifying", "作品已生成，等待独立裁判"
-		if r.Result.ServiceTier != "default" && r.Result.ServiceTier != "priority" && r.Result.ServiceTier != "ultrafast" {
-			r.Result.ServiceTier = ""
-		}
-		if cfg.Benchmark == "candy" {
-			verdict, reason := assessQualityCandy(r.Result)
+			answer, err := parseQualityCandy(text)
+			if err != nil {
+				finish("failed", "error", "糖果题返回格式无效："+err.Error())
+				return
+			}
+			answer.Proof = cleanQualityText(answer.Proof, secrets...)
+			r.Result.Candy = answer
+			verdict, reason := assessStructuredCandy(r.Result)
 			finish("succeeded", verdict, reason)
 			return
 		}
+		r.Result.HTML = qualityStripFence(cleanQualityText(text, secrets...))
+		r.Status, r.Phase, r.Reason = "running", "classifying", "作品已生成，等待独立裁判"
 		saveCtx, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer done()
 		s.persist(saveCtx, r, time.Now())

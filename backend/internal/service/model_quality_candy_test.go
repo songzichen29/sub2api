@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -156,12 +158,14 @@ func TestModelQualityCandyReportedBoldConclusion(t *testing.T) {
 \boxed{\mathbf{21\text{ 个}}}
 ]`
 	s, _, client, run := qualityFixture()
-	client.result.Text = answer
+	proof, err := json.Marshal(answer)
+	require.NoError(t, err)
+	client.result.Text = `{"proof":` + string(proof) + `,"final_answer":21}`
 	s.step(context.Background(), run)
 	require.Equal(t, "succeeded", run.Status)
 	require.Equal(t, "normal", run.Verdict, run.Reason)
 	require.Equal(t, 2, run.Result.Assessment.Checks[0].Score)
-	require.Equal(t, answer, run.Result.Answer)
+	require.Equal(t, answer, run.Result.Candy.Proof)
 }
 
 func TestQualityCandyReportedDoubleBox(t *testing.T) {
@@ -375,7 +379,8 @@ func TestModelQualityCandyNeverUsesJudge(t *testing.T) {
 	repo.run = run
 	require.Zero(t, run.JudgeKeyID)
 	require.Empty(t, run.Target.JudgeModel)
-	client.result.Text = "答案是21。证明省略。"
+	require.Equal(t, qualityCandyVersion, run.Target.BenchmarkVersion)
+	client.result.Text = `{"proof":"9圆+12星。","final_answer":21}`
 	s.step(context.Background(), run)
 	require.Equal(t, "succeeded", run.Status)
 	require.Equal(t, "normal", run.Verdict)
@@ -393,6 +398,7 @@ func TestModelQualityCandySavedAnswerAndHistory(t *testing.T) {
 		s.keys, s.groups, s.channels, s.monitors = nil, nil, nil, nil
 		run.Result = &ModelQualityResult{Answer: "最终答案21。", DurationMS: 123}
 		run.Status, run.Phase = "running", "classifying"
+		run.Target.BenchmarkVersion = qualityBenchmarkVersion
 		run.Target.JudgeModel = "invalid\x00old-judge"
 		if finished {
 			now := time.Now()
@@ -424,6 +430,8 @@ func TestModelQualityMixedPlanKeepsJudgeOnlyForArtwork(t *testing.T) {
 	runs, err := s.Queue(context.Background(), plan.ID, false)
 	require.NoError(t, err)
 	require.Len(t, runs, 2)
+	require.Equal(t, qualityCandyVersion, runs[0].Target.BenchmarkVersion)
+	require.Equal(t, qualityBenchmarkVersion, runs[1].Target.BenchmarkVersion)
 	require.Zero(t, runs[0].JudgeKeyID)
 	require.Empty(t, runs[0].Target.JudgeModel)
 	require.NotZero(t, runs[1].JudgeKeyID)
@@ -432,4 +440,78 @@ func TestModelQualityMixedPlanKeepsJudgeOnlyForArtwork(t *testing.T) {
 	s.keys.(qualityTestKeys).key.Status = "disabled"
 	_, err = s.Queue(context.Background(), plan.ID, false)
 	require.Error(t, err)
+}
+
+func TestModelQualityStructuredCandy(t *testing.T) {
+	for _, tc := range []struct {
+		answer, verdict string
+		score           int
+	}{
+		{"21", "normal", 2}, {"20", "degraded", 0}, {"0", "degraded", 0}, {"null", "unknown", 1},
+	} {
+		t.Run(tc.answer, func(t *testing.T) {
+			s, _, client, run := qualityFixture()
+			run.Target.BenchmarkVersion = qualityCandyVersion
+			client.result.Text = `{"proof":"最终答案 22，也可能是 \\boxed{\\boxed{21\\text{ 个}}}。","final_answer":` + tc.answer + `}`
+			s.step(context.Background(), run)
+			require.Equal(t, "succeeded", run.Status, run.Reason)
+			require.Equal(t, tc.verdict, run.Verdict)
+			require.Equal(t, tc.score, run.Result.Assessment.Checks[0].Score)
+			require.Equal(t, "candy-v2:answer_exact", run.Result.Source)
+			require.Equal(t, 21, run.Result.Candy.ExpectedAnswer)
+			data, err := json.Marshal(run.Result.Candy)
+			require.NoError(t, err)
+			require.Contains(t, string(data), `"final_answer":`+tc.answer)
+			require.Empty(t, run.Result.Answer)
+			require.Equal(t, 1, client.creates)
+			require.Zero(t, client.gets)
+			require.Equal(t, qualityCandySchema, string(client.request.Schema))
+			require.NotContains(t, client.request.Input+string(client.request.Schema), "21")
+			require.Less(t, strings.Index(qualityCandySchema, `"proof"`), strings.Index(qualityCandySchema, `"final_answer"`))
+		})
+	}
+}
+
+func TestModelQualityCandyProtocolErrorsNeverGuessOrRetry(t *testing.T) {
+	for _, text := range []string{
+		`最终答案：最少取 21 个。`, `null`, `{"proof":"21"}`, `{"final_answer":21}`,
+		`{"proof":null,"final_answer":21}`, `{"proof":1,"final_answer":21}`,
+		`{"proof":"21","final_answer":"21"}`, `{"proof":"21","final_answer":21.5}`,
+		`{"proof":"21","final_answer":true}`, `{"proof":"21","Final_Answer":21}`,
+		`{"proof":"21","final_answer":20,"final_answer":21}`, `{"proof":"21","proof":"21","final_answer":21}`,
+		`{"proof":"21","final_answer":21,"private-test-key":true}`, `{"proof":"21","final_answer":21}{}`,
+		"```json\n{\"proof\":\"21\",\"final_answer\":21}\n```",
+	} {
+		s, _, client, run := qualityFixture()
+		tokens := int64(863)
+		client.result.Text, client.result.OutputTokens = text, &tokens
+		s.step(context.Background(), run)
+		s.step(context.Background(), run)
+		require.Equal(t, "failed", run.Status, text)
+		require.Equal(t, "error", run.Verdict)
+		require.Nil(t, run.Result.Assessment)
+		require.Nil(t, run.Result.Candy)
+		require.Empty(t, run.Result.Answer)
+		require.Equal(t, tokens, *run.Result.OutputTokens)
+		require.NotContains(t, run.Reason, "private-test-key")
+		require.Equal(t, 1, client.creates)
+		require.Zero(t, client.gets)
+	}
+}
+
+func TestModelQualityCandyStatsFollowRunVersion(t *testing.T) {
+	s, repo, _, _ := qualityFixture()
+	repo.dimensions = []ModelQualityDimension{{Model: "model", Benchmark: "candy"}}
+	repo.recentStats = map[ModelQualityStatsKey]ModelQualityStats{
+		{ConfigID: "same", CandyVersion: qualityCandyVersion}:     {Total: 1, Passed: 1},
+		{ConfigID: "same", CandyVersion: qualityBenchmarkVersion}: {Total: 3, Unknown: 3},
+	}
+	for _, version := range []string{qualityCandyVersion, qualityBenchmarkVersion, ""} {
+		repo.results = append(repo.results, &ModelQualityRun{ConfigID: "same", Target: ModelQualityTarget{Benchmark: "candy", BenchmarkVersion: version}})
+	}
+	results, err := s.PlanResults(context.Background(), "plan", "", "", "model", "candy", 42, false, 1)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, results.Items[0].Stats24H.Passed)
+	require.EqualValues(t, 3, results.Items[1].Stats24H.Unknown)
+	require.EqualValues(t, 3, results.Items[2].Stats24H.Unknown)
 }

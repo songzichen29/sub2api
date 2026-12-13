@@ -21,7 +21,7 @@ func TestQualityResponsesContract(t *testing.T) {
 				require.Equal(t, "/custom/v1/responses", r.URL.Path)
 				require.Equal(t, "Bearer private-key", r.Header.Get("Authorization"))
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
-				data := `{"status":"completed","output":[{"type":"reasoning","summary":[]},{"type":"message","content":[{"type":"output_text","text":"21"}]}],"usage":{"input_tokens":12,"output_tokens":34,"output_tokens_details":{"reasoning_tokens":5}},"service_tier":"default"}`
+				data := `{"status":"completed","output":[{"type":"reasoning","summary":[]},{"type":"message","content":[{"type":"output_text","text":"{\"proof\":\"9+12\",\"final_answer\":21}"}]}],"usage":{"input_tokens":12,"output_tokens":34,"output_tokens_details":{"reasoning_tokens":5}},"service_tier":"default"}`
 				if stream {
 					w.Header().Set("Content-Type", "text/event-stream")
 					fmt.Fprintf(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"21\"}\n\ndata: {\"type\":\"response.completed\",\"response\":%s}\n\n", data)
@@ -31,14 +31,18 @@ func TestQualityResponsesContract(t *testing.T) {
 			}))
 			defer server.Close()
 			client := &qualityHTTPClient{client: server.Client()}
-			out, err := client.Complete(context.Background(), qualityCredentials{server.URL + "/custom/v1", "private-key"}, qualityCompletionRequest{Model: "gpt-6-luna", Effort: "medium", Input: "test", Schema: qualityAssessmentSchema("candy"), MaxOutputTokens: 6000})
+			out, err := client.Complete(context.Background(), qualityCredentials{server.URL + "/custom/v1", "private-key"}, qualityCompletionRequest{Model: "gpt-6.3-astra", Effort: "medium", Input: qualityCandyPrompt, Schema: json.RawMessage(qualityCandySchema), MaxOutputTokens: 6000})
 			require.NoError(t, err)
-			require.Equal(t, "21", out.Text)
+			answer, err := parseQualityCandy(out.Text)
+			require.NoError(t, err)
+			require.Equal(t, 21, *answer.FinalAnswer)
 			require.EqualValues(t, 34, *out.OutputTokens)
-			require.Equal(t, "gpt-6-luna", payload["model"])
+			require.Equal(t, "gpt-6.3-astra", payload["model"])
 			require.Equal(t, false, payload["store"])
 			require.Equal(t, true, payload["stream"])
-			require.Contains(t, payload, "text")
+			format, err := json.Marshal(payload["text"])
+			require.NoError(t, err)
+			require.JSONEq(t, `{"format":{"type":"json_schema","name":"quality_assessment","strict":true,"schema":`+qualityCandySchema+`}}`, string(format))
 			require.NotContains(t, payload, "api_key")
 			require.NotContains(t, payload, "service_tier")
 		})
@@ -175,4 +179,42 @@ func (r *qualityLeaseTestRepo) SaveRun(ctx context.Context, run *ModelQualityRun
 		r.first = next
 	}
 	return r.qualityTestRepo.SaveRun(ctx, run, next)
+}
+
+func TestModelQualityCandyTransportErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, contentType, reason string
+		status                          int
+	}{
+		{"refused", `{"status":"completed","output_text":"{\"proof\":\"ok\",\"final_answer\":21}","output":[{"type":"message","content":[{"type":"refusal","refusal":"private-test-key"}]}],"usage":{"output_tokens":9}}`, "application/json", "拒绝回答", 200},
+		{"incomplete", `data: {"type":"response.incomplete","response":{"status":"incomplete","usage":{"output_tokens":9}}}` + "\n\n", "text/event-stream", "未完整结束", 200},
+		{"unsupported", `{"error":"private-test-key"}`, "application/json", "JSON Schema", 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", tc.contentType)
+				w.WriteHeader(tc.status)
+				fmt.Fprint(w, tc.body)
+			}))
+			defer server.Close()
+			s, _, _, run := qualityFixture()
+			calls := 0
+			s.generator = qualityProbeFunc(func(ctx context.Context, cred qualityCredentials, req qualityCompletionRequest) (*qualityCompletion, error) {
+				calls++
+				cred.baseURL = server.URL
+				return (&qualityHTTPClient{server.Client()}).Complete(ctx, cred, req)
+			})
+			s.step(context.Background(), run)
+			s.step(context.Background(), run)
+			require.Equal(t, 1, calls)
+			require.Equal(t, "failed", run.Status)
+			require.Equal(t, "error", run.Verdict)
+			require.Contains(t, run.Reason, tc.reason)
+			require.NotContains(t, run.Reason, "private-test-key")
+			if tc.status == 200 {
+				require.EqualValues(t, 9, *run.Result.OutputTokens)
+				require.Nil(t, run.Result.Assessment)
+			}
+		})
+	}
 }

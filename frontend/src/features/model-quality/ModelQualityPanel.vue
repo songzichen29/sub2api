@@ -16,10 +16,10 @@
           <div class="min-w-0"><h3 class="truncate text-sm font-semibold">{{ plan.name }}</h3><p class="mt-1 truncate text-xs text-gray-500">{{ plan.target.group_name || `#${plan.group_id}` }}</p></div>
           <span class="shrink-0 text-xs text-gray-500" :title="plan.enabled ? `${t('modelQuality.next')}: ${qualityTime(plan.next_run_at)}` : ''">{{ plan.enabled ? t('modelQuality.intervalShort', { minutes: plan.interval_minutes }) : t('modelQuality.manual') }}</span>
         </header>
-        <ModelQualityStrip :plans="[plan]" @select="selection = $event" />
+        <ModelQualityStrip :plans="[plan]" hide-rate @select="selection = $event" />
         <div class="mt-4 flex items-center justify-between gap-3 text-xs text-gray-500">
-          <ModelQualitySuccessRate :stats="plan.stats_24h" :label="t('modelQuality.last24hRate')" data-plan-success-rate />
-          <button type="button" class="hover:text-primary-600" @click="selection = { planId: plan.id, groupId: plan.group_id, groupName: plan.target.group_name, planName: plan.name, benchmark: plan.target.benchmark }">{{ t('modelQuality.history') }}</button>
+          <ModelQualitySuccessRate :stats="plan.stats_24h" :candy="isCandyPlan(plan)" data-plan-success-rate />
+          <button type="button" class="shrink-0 hover:text-primary-600" @click="selection = { planId: plan.id, groupId: plan.group_id, groupName: plan.target.group_name, planName: plan.name, benchmark: plan.target.benchmark }">{{ t('modelQuality.history') }}</button>
         </div>
         <div v-if="admin" class="mt-4 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 dark:border-dark-700">
           <button type="button" class="btn btn-secondary btn-sm" :disabled="busy === plan.id || !!plan.active_run_id" @click="start(plan)">{{ t('modelQuality.run') }}</button>
@@ -46,7 +46,7 @@ import ModelQualityDetails from './ModelQualityDetails.vue'
 import ModelQualityStrip from './ModelQualityStrip.vue'
 import ModelQualitySuccessRate from './ModelQualitySuccessRate.vue'
 import { useModelQuality } from './useModelQuality'
-import { qualityTime, type QualitySelection } from './qualityPresentation'
+import { isCandyPlan, qualityTime, type QualitySelection } from './qualityPresentation'
 import * as api from '@/api/modelQuality'
 import { extractApiErrorMessage } from '@/utils/apiError'
 

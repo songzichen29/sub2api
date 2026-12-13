@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -33,7 +34,9 @@ func TestModelQualitySaveTestsSelectedJudgeAndFreezesItForRun(t *testing.T) {
 	require.Zero(t, c.creates)
 	require.Equal(t, "custom-judge", c.request.Model)
 	require.Equal(t, "medium", c.request.Effort)
-	require.Equal(t, qualityAssessmentSchema("pelican"), c.request.Schema)
+	schema, err := json.Marshal(qualityAssessmentSchema("pelican"))
+	require.NoError(t, err)
+	require.JSONEq(t, string(schema), string(c.request.Schema))
 	require.Contains(t, c.request.Input, `"benchmark":"pelican"`)
 	require.NotContains(t, c.request.Input, "channel-only-key")
 	require.Equal(t, qualityCredentials{s.judgeOrigin, "private-test-key"}, c.credential)

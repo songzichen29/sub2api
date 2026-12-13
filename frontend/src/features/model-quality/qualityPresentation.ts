@@ -1,4 +1,4 @@
-import type { QualityBenchmark, QualityStats } from '@/api/modelQuality'
+import type { QualityBenchmark, QualityPlan, QualityStats } from '@/api/modelQuality'
 
 export interface QualitySelection {
   planId: string
@@ -35,8 +35,19 @@ export function qualityTime(value: string): string {
   return new Date(value).toLocaleString([], { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
-export function qualitySuccessRate(stats?: QualityStats): string {
-  return stats?.total ? `${(100 * stats.passed / stats.total).toFixed(1)}%` : '—'
+export function isCandyPlan(plan: QualityPlan): boolean {
+  return plan.configs?.length ? plan.configs.every(config => config.benchmark === 'candy') : plan.target.benchmark === 'candy'
+}
+
+export function qualityRates(stats: QualityStats) {
+  const percent = (count: number, total: number) => total ? `${(100 * count / total).toFixed(1)}%` : '—'
+  const valid = stats.passed + stats.failed
+  return {
+    valid,
+    accuracy: percent(stats.passed, valid),
+    coverage: percent(valid, stats.total),
+    overall: percent(stats.passed, stats.total),
+  }
 }
 
 export function qualitySummaryVerdict(batch?: { verdict: string; stats?: QualityStats }): string {

@@ -33,7 +33,7 @@ func qualityJudgeRequest(benchmark, model, artifact string) qualityCompletionReq
 	// Repeat the exact contract in instructions for compatible upstreams which
 	// do not enforce text.format. Probe and actual scoring use the same contract.
 	instructions := qualityJudgeInstructions + "\n输出契约版本：" + qualityJudgeFormatVersion + "。只返回一个符合以下 JSON Schema 的对象，不加代码围栏或说明。checks 必须包含 rubric 的每个 ID 各一次；不要省略评分或证据。\n" + string(format)
-	return qualityCompletionRequest{Model: model, Effort: "medium", Instructions: instructions, Input: string(data), Schema: schema, MaxOutputTokens: 6000}
+	return qualityCompletionRequest{Model: model, Effort: "medium", Instructions: instructions, Input: string(data), Schema: format, MaxOutputTokens: 6000}
 }
 
 func (s *ModelQualityService) probeQualityJudge(ctx context.Context, owner int64, model string) error {

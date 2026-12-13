@@ -56,18 +56,25 @@ type ModelQualityTarget struct {
 	ServiceTier      string `json:"service_tier"`
 }
 
+type ModelQualityCandyAnswer struct {
+	Proof          string `json:"proof"`
+	FinalAnswer    *int   `json:"final_answer"`
+	ExpectedAnswer int    `json:"expected_answer"`
+}
+
 type ModelQualityResult struct {
-	Assessment        *ModelQualityAssessment `json:"assessment,omitempty"`
-	JudgeInputTokens  *int64                  `json:"judge_input_tokens,omitempty"`
-	JudgeOutputTokens *int64                  `json:"judge_output_tokens,omitempty"`
-	Answer            string                  `json:"answer,omitempty"`
-	HTML              string                  `json:"html,omitempty"`
-	Source            string                  `json:"source,omitempty"`
-	DurationMS        int64                   `json:"duration_ms"`
-	InputTokens       *int64                  `json:"input_tokens,omitempty"`
-	OutputTokens      *int64                  `json:"output_tokens,omitempty"`
-	ReasoningTokens   *int64                  `json:"reasoning_tokens,omitempty"`
-	ServiceTier       string                  `json:"service_tier,omitempty"`
+	Candy             *ModelQualityCandyAnswer `json:"candy,omitempty"`
+	Assessment        *ModelQualityAssessment  `json:"assessment,omitempty"`
+	JudgeInputTokens  *int64                   `json:"judge_input_tokens,omitempty"`
+	JudgeOutputTokens *int64                   `json:"judge_output_tokens,omitempty"`
+	Answer            string                   `json:"answer,omitempty"`
+	HTML              string                   `json:"html,omitempty"`
+	Source            string                   `json:"source,omitempty"`
+	DurationMS        int64                    `json:"duration_ms"`
+	InputTokens       *int64                   `json:"input_tokens,omitempty"`
+	OutputTokens      *int64                   `json:"output_tokens,omitempty"`
+	ReasoningTokens   *int64                   `json:"reasoning_tokens,omitempty"`
+	ServiceTier       string                   `json:"service_tier,omitempty"`
 }
 
 type ModelQualityAssessment struct {
@@ -106,6 +113,23 @@ type ModelQualityRun struct {
 	Attempts        int                `json:"-"`
 	CredentialHash  string             `json:"-"`
 	JudgeKeyID      int64              `json:"-"`
+}
+
+// 按运行时的规则快照分组，不改动计划配置的身份。
+type ModelQualityStatsKey struct {
+	ConfigID     string
+	CandyVersion string
+}
+
+func (t ModelQualityTarget) StatsKey(configID string) ModelQualityStatsKey {
+	key := ModelQualityStatsKey{ConfigID: configID}
+	if t.Benchmark == "candy" {
+		key.CandyVersion = t.BenchmarkVersion
+		if key.CandyVersion == "" {
+			key.CandyVersion = qualityBenchmarkVersion
+		}
+	}
+	return key
 }
 
 type ModelQualityStats struct {
@@ -192,7 +216,7 @@ type ModelQualityRepository interface {
 	ResultsForPlans(context.Context, []string, string, int, int) ([]*ModelQualityRun, error)
 	ResultDimensions(context.Context, string, string, string) ([]ModelQualityDimension, error)
 	PlanResults(context.Context, string, string, string, string, string, int, int) ([]*ModelQualityRun, error)
-	RecentStats(context.Context, string, time.Time) (map[string]ModelQualityStats, error)
+	RecentStats(context.Context, string, time.Time) (map[ModelQualityStatsKey]ModelQualityStats, error)
 	Batches(context.Context, string, int) ([]ModelQualityBatch, error)
 	Stats(context.Context, string) (ModelQualityStats, error)
 }

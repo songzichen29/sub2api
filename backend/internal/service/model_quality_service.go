@@ -324,7 +324,7 @@ func (s *ModelQualityService) Delete(ctx context.Context, id string, user int64,
 }
 
 func (s *ModelQualityService) target(ctx context.Context, p *ModelQualityPlan, config ModelQualityConfig) (ModelQualityTarget, error) {
-	t := ModelQualityTarget{ConfigID: modelQualityConfigID(config), GroupID: p.GroupID, Model: config.Model, Benchmark: config.Benchmark, ReasoningEffort: config.ReasoningEffort, ServiceTier: config.ServiceTier}
+	t := ModelQualityTarget{BenchmarkVersion: qualityVersion(config.Benchmark), ConfigID: modelQualityConfigID(config), GroupID: p.GroupID, Model: config.Model, Benchmark: config.Benchmark, ReasoningEffort: config.ReasoningEffort, ServiceTier: config.ServiceTier}
 	if config.Benchmark == "pelican" {
 		t.JudgeModel = s.planJudgeModel(p)
 	}
@@ -438,7 +438,6 @@ func (s *ModelQualityService) Queue(ctx context.Context, id string, scheduled bo
 		if err != nil {
 			return nil, err
 		}
-		target.BenchmarkVersion = qualityBenchmarkVersion
 		runJudgeKeyID := judgeKeyID
 		if config.Benchmark == "candy" {
 			runJudgeKeyID = 0
@@ -500,8 +499,10 @@ func (s *ModelQualityService) List(ctx context.Context, userID int64, admin bool
 		if err != nil {
 			return nil, err
 		}
-		for _, stat := range recentStats {
-			v.Stats24H.Add(stat)
+		for key, stat := range recentStats {
+			if key.CandyVersion == "" || key.CandyVersion == qualityCandyVersion {
+				v.Stats24H.Add(stat)
+			}
 		}
 		v.Batches, err = s.repo.Batches(ctx, p.ID, 60)
 		if err != nil {
@@ -716,7 +717,7 @@ func (s *ModelQualityService) PlanResults(ctx context.Context, planID, batchID, 
 			return nil, err
 		}
 		for _, run := range rows {
-			stat := stats[run.ConfigID]
+			stat := stats[run.Target.StatsKey(run.ConfigID)]
 			run.Stats24H = &stat
 		}
 	}

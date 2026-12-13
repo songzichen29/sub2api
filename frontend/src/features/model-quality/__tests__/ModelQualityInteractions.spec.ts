@@ -6,6 +6,7 @@ import ModelQualityForm from '../ModelQualityForm.vue'
 import ModelQualityResultCard from '../ModelQualityResultCard.vue'
 import MonitorCardGrid from '@/components/user/monitor/MonitorCardGrid.vue'
 import type { QualityPlan, QualityRun } from '@/api/modelQuality'
+import { qualityRates } from '../qualityPresentation'
 import type { UserMonitorView } from '@/api/channelMonitor'
 
 const api = vi.hoisted(() => ({ planResults: vi.fn(), options: vi.fn(), save: vi.fn() }))
@@ -131,15 +132,16 @@ describe('integrated model quality', () => {
   it('shows weighted 24h success rates separately from latest-round verdicts', () => {
     const batch = { id: 'round-a', plan_id: 'p1', verdict: 'error', count: 2, started_at: '2026-10-23T10:00:00Z', finished_at: '2026-10-23T10:05:00Z', stats: { total: 2, passed: 1, failed: 0, errors: 1, unknown: 0 } }
     wrapper = mount(ModelQualityStrip, { props: { plans: [{ ...plan, stats_24h: batch.stats, batches: [batch] }] } })
-    expect(wrapper.find('[data-quality-success-rate]').text()).toContain('50.0%')
+    expect(wrapper.find('[data-quality-success-rate]').text()).toContain('100.0%')
+    expect(wrapper.find('[data-quality-success-rate]').text()).toContain('modelQuality.accuracy24h')
     expect(wrapper.text()).toContain('modelQuality.verdicts.partialError')
     wrapper.unmount()
     wrapper = mount(ModelQualityStrip, { props: { plans: [
       { ...plan, stats_24h: batch.stats, batches: [batch, { ...batch, id: 'old-round', started_at: '2026-10-22T10:00:00Z', stats: { total: 50, passed: 50, failed: 0, errors: 0, unknown: 0 } }] },
-      { ...plan, id: 'p2', stats_24h: { total: 8, passed: 8, failed: 0, errors: 0, unknown: 0 }, batches: [{ ...batch, id: 'round-b', plan_id: 'p2', verdict: 'normal', count: 8, stats: { total: 8, passed: 8, failed: 0, errors: 0, unknown: 0 } }] },
+      { ...plan, id: 'p2', target: { ...target, benchmark: 'pelican' }, stats_24h: { total: 8, passed: 6, failed: 2, errors: 0, unknown: 0 }, batches: [{ ...batch, id: 'round-b', plan_id: 'p2', verdict: 'normal', count: 8, stats: { total: 8, passed: 8, failed: 0, errors: 0, unknown: 0 } }] },
     ] } })
-    expect(wrapper.find('[data-quality-success-rate]').text()).toContain('90.0%')
-    expect(wrapper.find('[data-quality-success-rate]').text()).toContain('(9/10)')
+    expect(wrapper.find('[data-quality-success-rate]').text()).toContain('77.8%')
+    expect(wrapper.find('[data-quality-success-rate]').text()).toContain('modelQuality.last24hRate')
   })
   it('shows 24h rates in every card, keeps them stable across pages and scopes, and separates configurations', async () => {
     const gallery = (model = 'model', benchmark = 'candy', passed = 10) => ({ items: [
@@ -153,15 +155,15 @@ describe('integrated model quality', () => {
     expect(wrapper.findAll('[data-result-card]')).toHaveLength(2)
     expect(wrapper.findAll('article header [data-quality-success-rate]')).toHaveLength(2)
     expect(wrapper.find('[role="tablist"] [data-quality-success-rate]').exists()).toBe(false)
-    expect(rate().text()).toContain('33.3%')
-    expect(wrapper.find('[data-result-card="low"] [data-quality-success-rate]').text()).toContain('70.0%')
+    expect(rate().text()).toContain('66.7%')
+    expect(wrapper.find('[data-result-card="low"] [data-quality-success-rate]').text()).toContain('87.5%')
     await wrapper.findAll('button').find(b => b.text() === 'modelQuality.nextPage')!.trigger('click'); await flushPromises()
-    expect(rate().text()).toContain('33.3%')
+    expect(rate().text()).toContain('66.7%')
     await wrapper.find('[data-scope="history"]').trigger('click'); await flushPromises()
-    expect(rate().text()).toContain('33.3%')
+    expect(rate().text()).toContain('66.7%')
     api.planResults.mockResolvedValue(gallery('model', 'pelican', 15))
     await wrapper.find('[data-benchmark-tab="pelican"]').trigger('click'); await flushPromises()
-    expect(rate().text()).toContain('50.0%')
+    expect(rate().text()).toContain('100.0%')
     api.planResults.mockResolvedValue(gallery('other', 'pelican', 0))
     await wrapper.find('[data-model-button="other"]').trigger('click'); await flushPromises()
     expect(rate().text()).toContain('0.0%')
@@ -344,6 +346,10 @@ describe('integrated model quality', () => {
     expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeUndefined()
     await wrapper.find('form').trigger('submit'); await flushPromises()
     expect(api.save).toHaveBeenCalledWith('p1', expect.objectContaining({ configs: [expect.objectContaining({ model: 'legacy-model', benchmark: 'pelican', reasoning_effort: 'high', service_tier: 'priority' })] }))
+  })
+  it('distinguishes no verdicts from zero correct answers and no attempts', () => {
+    expect(qualityRates({ total: 3, passed: 0, failed: 0, errors: 2, unknown: 1 })).toEqual({ valid: 0, accuracy: '—', coverage: '0.0%', overall: '0.0%' })
+    expect(qualityRates({ total: 0, passed: 0, failed: 0, errors: 0, unknown: 0 })).toEqual({ valid: 0, accuracy: '—', coverage: '—', overall: '—' })
   })
   it('shows local candy evidence without model confidence or judging usage', () => {
     const checked: QualityRun = {

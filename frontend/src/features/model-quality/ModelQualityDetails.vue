@@ -44,6 +44,7 @@
       <div v-if="expanded.result?.html && expandedMode === 'preview'" class="min-h-0 flex-1">
         <ModelQualityPreview :html="expanded.result.html" :title="t('modelQuality.preview')" fill />
       </div>
+      <ModelQualityAnswer v-else-if="expanded.result?.candy" :result="expanded.result" class="min-h-0 flex-1 text-sm" />
       <pre v-else class="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words text-sm leading-6">{{ expanded.result?.html || expanded.result?.answer || expanded.reason }}</pre>
     </div>
   </BaseDialog>
@@ -55,6 +56,7 @@ import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import * as api from '@/api/modelQuality'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import ModelQualityAnswer from './ModelQualityAnswer.vue'
 import ModelQualityResultCard from './ModelQualityResultCard.vue'
 import ModelQualityPreview from './ModelQualityPreview.vue'
 import { qualityBenchmarkLabel, qualityVerdict, type QualitySelection } from './qualityPresentation'

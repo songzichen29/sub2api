@@ -467,7 +467,7 @@ func (r *modelQualityRepository) Stats(ctx context.Context, id string) (service.
 
 // Group only the last 24 hours, independent of the clicked batch and page.
 // Target snapshots keep legacy rows without config_id separated by effort/tier.
-func (r *modelQualityRepository) RecentStats(ctx context.Context, planID string, now time.Time) (map[string]service.ModelQualityStats, error) {
+func (r *modelQualityRepository) RecentStats(ctx context.Context, planID string, now time.Time) (map[service.ModelQualityStatsKey]service.ModelQualityStats, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT config_id, target_json, COUNT(*),
 		SUM(CASE WHEN verdict = 'normal' THEN 1 ELSE 0 END),
 		SUM(CASE WHEN verdict = 'degraded' THEN 1 ELSE 0 END),
@@ -479,26 +479,27 @@ func (r *modelQualityRepository) RecentStats(ctx context.Context, planID string,
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]service.ModelQualityStats{}
+	out := map[service.ModelQualityStatsKey]service.ModelQualityStats{}
 	for rows.Next() {
 		var id, target string
 		var stats service.ModelQualityStats
 		if err := rows.Scan(&id, &target, &stats.Total, &stats.Passed, &stats.Failed, &stats.Errors, &stats.Unknown); err != nil {
 			return nil, err
 		}
+		var snapshot service.ModelQualityTarget
+		if err := json.Unmarshal([]byte(target), &snapshot); err != nil {
+			return nil, err
+		}
 		if id == "" {
-			var snapshot service.ModelQualityTarget
-			if err := json.Unmarshal([]byte(target), &snapshot); err != nil {
-				return nil, err
-			}
 			id = snapshot.ConfigID
 			if id == "" {
 				id = service.QualityConfigID(snapshot.Model, snapshot.Benchmark, snapshot.ReasoningEffort, snapshot.ServiceTier)
 			}
 		}
-		total := out[id]
+		key := snapshot.StatsKey(id)
+		total := out[key]
 		total.Add(stats)
-		out[id] = total
+		out[key] = total
 	}
 	return out, rows.Err()
 }

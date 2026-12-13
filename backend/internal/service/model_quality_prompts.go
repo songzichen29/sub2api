@@ -3,6 +3,14 @@ package service
 // Version every prompt/rubric change. Historical Manxue verdicts are not ground
 // truth and must not be silently overwritten or presented as native evaluations.
 const qualityBenchmarkVersion = "native-v1"
+const qualityCandyVersion = "candy-v2"
+
+func qualityVersion(benchmark string) string {
+	if benchmark == "candy" {
+		return qualityCandyVersion
+	}
+	return qualityBenchmarkVersion
+}
 
 // Version output-format compatibility independently of the tasks and rubric.
 // Existing artifacts remain judgeable; scores and verdict thresholds are unchanged.
@@ -13,7 +21,15 @@ const qualityCandyPrompt = `黑色袋子里有三种口味、两种形状的糖�
 五角星形：苹果味7个，桃子味6个，西瓜味4个。
 不能通过手感辨别口味，但可以通过手感辨别并选择形状。活动开始前决定要取出的总数。
 最少取多少个，才能保证取出的糖果中有一颗苹果味和一颗桃子味，而且这两颗形状不同？
-请给出最终答案，并证明这个数量足够、再少一个不能保证。`
+请只返回一个 JSON 对象。先在 proof 中证明这个数量足够、再少一个不能保证，可以使用 Markdown。最后在 final_answer 中填写最少取出的总数（整数，不带单位）；如果无法确定，填 null。`
+
+// 保留属性顺序，让模型先完成证明，再提交用于评分的整数。
+const qualityCandySchema = `{
+  "type":"object",
+  "properties":{"proof":{"type":"string"},"final_answer":{"type":["integer","null"]}},
+  "required":["proof","final_answer"],
+  "additionalProperties":false
+}`
 
 const qualityPelicanPrompt = `请制作一只鹈鹕骑自行车的二维循环动画，输出完整的单文件 HTML，不要 Markdown 代码围栏或说明。
 画面需要可辨认的鹈鹕（长嘴、喉囊、身体和腿）和完整自行车。鹈鹕坐在车座上，翅膀接触车把，双脚交替踩踏，车轮绕固定轮轴转动。
