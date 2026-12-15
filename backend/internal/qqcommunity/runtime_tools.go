@@ -27,6 +27,9 @@ type runtimeToolRequest struct {
 	Query        string                `json:"query,omitempty"`
 	URL          string                `json:"url,omitempty"`
 	SourceImage  *runtimeSourceImage   `json:"source_image,omitempty"`
+
+	AnalysisSession string           `json:"analysis_session,omitempty"`
+	Analysis        *analysisRequest `json:"analysis,omitempty"`
 }
 
 type runtimeSourceImage struct {
@@ -156,6 +159,39 @@ func (s *Service) ServeRuntimeTools(w http.ResponseWriter, req *http.Request) {
 	defer cancel()
 	var out any
 	switch in.Tool {
+	case "community_sources", "community_analyze":
+		if in.GroupID != "" || !c.allowsAnalysis(in.MemberID) {
+			fail(403, "仅数据分析负责人可在本人私聊中查询")
+			return
+		}
+		if in.Version != c.analysisVersion() {
+			fail(403, "分析授权已变化，请同步配置后重新查询")
+			return
+		}
+		if in.AnalysisSession == "" || (in.Tool == "community_analyze") != (in.Analysis != nil) {
+			fail(400, "分析请求缺少会话或查询计划有误")
+			return
+		}
+		out, err = s.communityAnalysis(ctx, c, in, s.analysisOneBotCall)
+		if err != nil {
+			var invalid invalidAnalysisPlan
+			if errors.As(err, &invalid) {
+				fail(400, err.Error())
+				return
+			}
+			fail(503, err.Error())
+			return
+		}
+		// 成员查询期间可能发生撤权；在汇总交给模型之前重新读取正式配置。
+		current, loadErr := s.Config(ctx)
+		if loadErr != nil {
+			fail(503, "无法确认分析授权，未返回结果")
+			return
+		}
+		if !runtimeAuthorized(current, req, c.AppSecret) || !current.allowsAnalysis(in.MemberID) || in.Version != current.analysisVersion() {
+			fail(403, "数据分析授权已变化，未返回结果")
+			return
+		}
 	case "list_reply_groups", "get_reply_settings", "update_reply_settings":
 		if in.GroupID != "" || !c.allowsPrivateChat(in.MemberID) {
 			fail(403, "只有私聊名单内用户在私聊中可以管理回复设置")

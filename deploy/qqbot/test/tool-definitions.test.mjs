@@ -2,11 +2,42 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateArgs } from '@deepseek-ai/dsh-tools';
 import { apply } from '../src/dsh-tools-plugin.mjs';
-import { toolDefinitions } from '../src/tool-definitions.mjs';
+import { analysisTools, toolDefinitions } from '../src/tool-definitions.mjs';
+
+function register(names) {
+  const original = process.env.QQBOT_TOOL_NAMES;
+  const registered = [];
+  try {
+    process.env.QQBOT_TOOL_NAMES = JSON.stringify(names);
+    apply({ tools: { register(tool) { registered.push(tool); } } });
+    return registered;
+  } finally {
+    if (original === undefined) delete process.env.QQBOT_TOOL_NAMES;
+    if (original !== undefined) process.env.QQBOT_TOOL_NAMES = original;
+  }
+}
+
+test('the SDK receives only the selected tools and validates nested plans, not caller identity', () => {
+  assert.deepEqual(register([]), []);
+  assert.deepEqual(register(['list_voices']).map(tool => tool.name), ['list_voices']);
+  const registered = register(analysisTools);
+  assert.deepEqual(registered.map(tool => tool.name), analysisTools);
+  const { parameters } = toolDefinitions.find(tool => tool.name === 'community_analyze');
+  const args = { steps: [
+    { op: 'members', as: 'a', group_id: '456', active_days: 7 },
+    { op: 'site_bound', as: 'b' },
+    { op: 'difference', as: 'outside', inputs: ['b', 'a'] }
+  ], compare_all: true, usage_days: 30 };
+  assert.deepEqual(validateArgs(parameters, args), []);
+  for (const bad of [{ op: 'raw_sql', as: 'all' }, { op: 'previous', as: 'last', member_id: '790' },
+    { op: 'site_bound' }, { op: 'members', as: 'a', active_days: '7' }]) {
+    assert.notDeepEqual(validateArgs(parameters, { steps: [bad] }), []);
+  }
+  for (const key of ['member_id', 'analysis_session', 'message_id', 'bot_id']) assert.equal(Object.hasOwn(parameters, key), false);
+});
 
 test('every QQ tool registers with the pinned SDK and image formats stay optional', () => {
-  const registered = [];
-  apply({ tools: { register(tool) { registered.push(tool); } } });
+  const registered = register(toolDefinitions.map(tool => tool.name));
   assert.deepEqual(registered.map(tool => tool.name), toolDefinitions.map(tool => tool.name));
   assert.ok(registered.some(tool => tool.name === 'send_meme'));
   for (const name of ['generate_image', 'edit_image']) {

@@ -15,6 +15,7 @@ import (
 )
 
 type Service struct {
+	analysisSnapshots     sync.Map // 查询结果仅保存在进程内，按会话隔离并定时释放。
 	chatRuntimeMu         sync.Mutex
 	chatRuntimeStatus     ChatRuntimeStatus
 	db                    *database

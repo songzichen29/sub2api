@@ -69,10 +69,12 @@ test('runtime policy follows the site, redacts credentials and rejects stale con
     fetcher: async (url, options) => {
       assert.equal(options.headers.Authorization, 'Bearer auth');
       if (options.method === 'POST') { reported = JSON.parse(options.body); return { ok: true }; }
-      return { ok: true, json: async () => ({ bot_id: '123', groups: ['456'], private_users: ['789'], revision: version.repeat(64), model_api_key: 'secret', persona: 'private prompt', model: version }) };
+      return { ok: true, json: async () => ({ bot_id: '123', groups: ['456'], private_users: ['789'], analysis: { owner: '789', version: 'v1' }, revision: version.repeat(64), model_api_key: 'secret', persona: 'private prompt', model: version }) };
     }
   });
   await runtime.refresh(); assert.equal(runtime.snapshot().model, 'a');
+  assert.equal(runtime.policy().analysis, undefined);
+  assert.deepEqual(runtime.snapshot().analysis, { owner: '789', version: 'v1' });
   assert.equal(runtime.policy().model_api_key, undefined); assert.equal(runtime.policy().persona, undefined);
   version = 'b'; await runtime.refresh(); assert.equal(runtime.snapshot().model, 'b');
   assert.equal(reported.revision, 'b'.repeat(64));

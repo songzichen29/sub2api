@@ -10,6 +10,15 @@
       <label class="flex items-center gap-2"><input v-model="value.private_chat_enabled" type="checkbox" data-testid="runtime-private-enabled" />{{ t('qqbot.runtimeChat.privateEnabled') }}</label>
       <label class="block space-y-1">{{ t('qqbot.runtimeChat.privateUsers') }}<textarea v-model="privateUsers" class="input" rows="3" data-testid="runtime-private-users" :disabled="!value.private_chat_enabled" /></label>
       <p class="text-xs text-gray-500">{{ t('qqbot.runtimeChat.privateHelp') }}</p>
+      <div class="space-y-2 border-t pt-3 dark:border-dark-700">
+        <label class="block space-y-1">{{ t('qqbot.runtimeChat.analysisOwner') }}
+          <select v-model="value.analysis.owner" class="input" data-testid="runtime-analysis-owner" :disabled="!value.private_chat_enabled">
+            <option value="">{{ t('qqbot.runtimeChat.analysisOff') }}</option>
+            <option v-for="id in value.private_users" :key="id" :value="id">{{ id }}</option>
+          </select>
+        </label>
+        <p class="text-sm text-gray-500">{{ t('qqbot.runtimeChat.analysisHelp') }}</p>
+      </div>
     </fieldset>
     <label class="block space-y-1">{{ t('qqbot.runtimeChat.names') }}<textarea v-model="names" class="input" rows="2" data-testid="runtime-names" /></label>
     <label class="flex items-center gap-2"><input v-model="value.ambient_enabled" type="checkbox" data-testid="runtime-ambient-enabled" />{{ t('qqbot.runtimeChat.ambient') }}</label>
@@ -57,7 +66,11 @@ defineProps<{ status?: QQChatRuntimeStatus; groups: string[]; policies?: QQGroup
 const { t } = useI18n()
 const splitUsers = (text: string) => [...new Set(text.split(/[\s,，]+/).filter(Boolean))]
 const privateUsers = ref(value.value.private_users.join('\n'))
-watch(privateUsers, text => { value.value.private_users = splitUsers(text) }, { flush: 'sync' })
+watch(privateUsers, text => {
+  const users = splitUsers(text)
+  value.value.private_users = users
+  if (!users.includes(value.value.analysis.owner)) value.value.analysis.owner = ''
+}, { flush: 'sync' })
 watch(() => value.value.private_users, users => {
   if (JSON.stringify(users) !== JSON.stringify(splitUsers(privateUsers.value))) privateUsers.value = users.join('\n')
 })

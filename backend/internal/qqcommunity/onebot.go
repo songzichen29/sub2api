@@ -18,6 +18,18 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+type oneBotCaller func(context.Context, Config, string, any) (json.RawMessage, error)
+
+// 单人查询只能确认在群，未命中时需用完整成员列表区分退群与查询失败。
+func groupMemberInfoMatches(ctx context.Context, c Config, group, member string, call oneBotCaller) bool {
+	raw, err := call(ctx, c, "get_group_member_info", map[string]any{"group_id": group, "user_id": member, "no_cache": true})
+	var info struct {
+		Group obID `json:"group_id"`
+		User  obID `json:"user_id"`
+	}
+	return err == nil && json.Unmarshal(raw, &info) == nil && string(info.Group) == group && string(info.User) == member
+}
+
 type oneBotTransport struct {
 	mu     sync.Mutex
 	wg     sync.WaitGroup
@@ -213,7 +225,8 @@ func (s *Service) ServeOneBot(w http.ResponseWriter, r *http.Request) {
 		s.onebot.mu.Unlock()
 		s.onebot.wg.Done()
 	}()
-	ws.SetReadLimit(256 << 10)
+	// 大群成员和好友列表的回执可能超过普通事件大小，传输上限与 QQ 路由保持一致。
+	ws.SetReadLimit(12 << 20)
 	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 	slots := make(chan struct{}, 8)
 	workers.Add(1)
@@ -261,6 +274,10 @@ func (s *Service) ServeOneBot(w http.ResponseWriter, r *http.Request) {
 				default:
 				}
 			}
+			continue
+		}
+		if len(raw) > 256<<10 {
+			slog.Warn("QQ event exceeds intake limit", "bytes", len(raw))
 			continue
 		}
 		var e obEvent

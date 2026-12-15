@@ -313,3 +313,134 @@ test('vision off still supplies explicit tool images, successful meme searches a
   f.store.collectMeme(scope,png,'收藏');f.store.pruneMedia(Date.now()+8*86400000);
   assert.equal(f.store.cachedMeme(scope,'开心'),undefined);assert.equal(f.store.cachedImages(scope,'1').length,0);assert.ok(f.store.findMeme(scope,'收藏'));
 });
+
+test('capability questions and compound requests reach the agent intact without a menu or intent classifier', async t => {
+  const f = await fixture(t, ({ context, options }) => {
+    assert.deepEqual(context.available_tools, JSON.parse(options.env.QQBOT_TOOL_NAMES));
+    assert.ok(context.available_tools.includes('web_search'));
+    assert.ok(!context.available_tools.includes('update_reply_settings'));
+    return { finalResponse: '收到完整问题' };
+  });
+  const messages = ['你有哪些工具？顺便统计一下两个群的重合人数', '你有哪些工具？帮我统计一下两个群的重合人数',
+    '聊天记录里上次提到的群是什么？', '你能收集表情包吗？给我随便发一个表情包', '你支持语音吗？'];
+  for (const [i, text] of messages.entries()) {
+    const result = await f.post('/turn', { ...input, message_id: String(100 + i), text });
+    assert.equal(result.text, '收到完整问题');
+  }
+  assert.deepEqual(f.calls.map(call => call.context.text), messages);
+});
+
+async function invokeTool({ id, options }, name, args, callId, other = {}) {
+  const response = await fetch(options.env.QQBOT_TOOL_URL, {
+    method: 'POST', headers: { 'x-tool-token': options.env.QQBOT_TOOL_TOKEN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session: id, name, args, call_id: callId, ...other })
+  });
+  return { code: response.status, ...await response.json() };
+}
+
+const operatorInput = { ...input, chat: '789', group: false, text: '站点已绑定用户中，有多少人出现在其他群？按群排序、合计去重。' };
+
+test('private analysis binds the actor and session, deduplicates calls and resumes a confirmed cohort only', async t => {
+  const site = [];
+  const plan = { steps: [{ op: 'site_bound', as: 'site' }], compare_all: true };
+  const followup = { steps: [{ op: 'previous', as: 'last', dataset: 'matched-snapshot' }], usage_days: 30 };
+  const f = await fixture(t, async worker => {
+    const { context, options } = worker;
+    const assigned = JSON.parse(options.env.QQBOT_TOOL_NAMES);
+    assert.deepEqual(assigned, context.available_tools);
+    if (context.text === '新对话') return { finalResponse: '新会话' };
+    if (context.text === operatorInput.text) {
+      assert.ok(assigned.includes('community_sources'));
+      const catalog = await invokeTool(worker, 'community_sources', {}, 'groups');
+      assert.equal(catalog.groups[0].group_id, '900');
+      const forged = { sender: '790', member_id: '790', group_id: '456', analysis_session: 'other', message_id: '9' };
+      const result = await invokeTool(worker, 'community_analyze', plan, 'coverage', forged);
+      assert.equal(result.matched_dataset, 'matched-snapshot');
+      assert.deepEqual(await invokeTool(worker, 'community_analyze', plan, 'coverage'), result);
+      assert.match((await invokeTool(worker, 'web_search', { query: 'secret' }, 'external')).error, /仅限只读/u);
+      return { finalResponse: `共有 ${result.count} 人绑定，进群去重 ${result.unique_matched} 人。` };
+    }
+    const result = await invokeTool(worker, 'community_analyze', followup, 'usage');
+    assert.equal(result.code, 200);
+    return { finalResponse: `其中 ${result.usage.active_bound_users} 人有用量。` };
+  }, { siteTool: async body => {
+    site.push(body);
+    if (body.tool === 'community_sources') return { groups: [{ group_id: '900', available: true }] };
+    if (body.analysis.usage_days) return { usage: { active_bound_users: 2 } };
+    return { count: 4, unique_matched: 3, dataset: 'all-snapshot', matched_dataset: 'matched-snapshot' };
+  } });
+  f.c.groups = [];
+  f.c.analysis = { owner: '789', version: 'v1' };
+  let refreshes = 0;
+  f.config.refresh = async () => { refreshes++; };
+  const first = await f.post('/turn', operatorInput);
+  assert.equal(first.text, '共有 4 人绑定，进群去重 3 人。');
+  assert.equal(site.length, 2);
+  assert.deepEqual(site[0], { tool: 'community_sources', group_id: '', member_id: '789', message_id: '1', analysis_session: first.session, version: 'v1' });
+  assert.deepEqual(site[1], { tool: 'community_analyze', group_id: '', member_id: '789', message_id: '1', analysis_session: first.session, version: 'v1', analysis: plan });
+  assert.ok(!JSON.stringify(f.store.actions(first.id)).includes('snapshot'));
+  assert.equal(f.store.conversation('123:private:789'), undefined);
+  assert.equal((await f.post('/delivery/claim', { id: first.id })).claimed, true);
+  assert.equal(refreshes, 1);
+  assert.equal((await f.post('/delivery/finish', { id: first.id, status: 'sent', message_ids: ['-81'] })).code, 200);
+  const next = await f.post('/turn', { ...operatorInput, message_id: '2', text: '这批人最近 30 天还有几个在用？' });
+  assert.equal(next.text, '其中 2 人有用量。');
+  assert.equal(next.session, first.session);
+  assert.equal(site[2].analysis_session, first.session);
+  assert.deepEqual(site[2].analysis, followup);
+  assert.equal(f.store.history('123:group:900').length, 0);
+  f.config.refresh = async () => { f.c.analysis = { owner: '789', version: 'v2' }; };
+  assert.equal((await f.post('/delivery/claim', { id: next.id })).claimed, false);
+  assert.equal(f.store.diagnostic(next.id).status, 'cancelled');
+  const duplicate = await f.post('/turn', { ...operatorInput, message_id: '2', text: '这批人最近 30 天还有几个在用？' });
+  assert.equal(duplicate.error, 'analysis_revoked');
+  assert.equal(duplicate.text, undefined);
+  assert.match((await f.post('/turn', { ...operatorInput, text: '/清空', message_id: '3' })).text, /已重置/u);
+  const cleared = await f.post('/turn', { ...operatorInput, text: '新对话', message_id: '4' });
+  assert.notEqual(cleared.session, first.session);
+  assert.ok(!JSON.stringify(f.calls.at(-1).context).includes('去重 3 人'));
+});
+
+test('a hidden tool cannot be invoked by a group or another private user, and revocation stops generated output', async t => {
+  let reads = 0;
+  const f = await fixture(t, async worker => {
+    const result = await invokeTool(worker, 'community_sources', {}, 'lookup');
+    if (worker.context.available_tools.includes('community_sources')) {
+      assert.equal(result.code, 200);
+      delete f.c.analysis;
+      return { finalResponse: '不应送达的查询结果' };
+    }
+    assert.equal(result.code, 400);
+    assert.match(result.error, /没有开放/u);
+    return { finalResponse: '当前无权查询' };
+  }, { siteTool: async () => { reads++; return { groups: [] }; } });
+  f.c.private_users.push('790');
+  f.c.analysis = { owner: '789', version: 'v1' };
+  assert.equal((await f.post('/turn', input)).text, '当前无权查询');
+  assert.equal((await f.post('/turn', { ...operatorInput, chat: '790', sender: '790' })).text, '当前无权查询');
+  assert.equal(reads, 0);
+  const denied = await f.post('/turn', operatorInput);
+  assert.equal(denied.error, 'analysis_revoked');
+  assert.equal(reads, 1);
+  assert.equal(f.store.conversation('123:private:789'), undefined);
+  assert.equal((await f.post('/turn', { ...operatorInput, message_id: '2' })).text, '当前无权查询');
+  assert.equal(reads, 1);
+});
+
+test('analysis remains private text even with a saved third-party voice setting', async t => {
+  const f = await fixture(t, async worker => {
+    const result = await invokeTool(worker, 'community_sources', {}, 'catalog');
+    assert.equal(result.code, 200);
+    return { finalResponse: '你可以分析 2 个群。' };
+  }, { siteTool: async () => ({ groups: [{ group_id: '456' }, { group_id: '900' }] }), speech: async () => assert.fail('private analytics must not reach TTS') });
+  f.c.analysis = { owner: '789', version: 'v1' };
+  f.c.reply_settings = { private_users: { '789': { mode: 'voice' } } };
+  const response = await f.post('/turn', { ...operatorInput, text: '我可以分析哪些群？' });
+  assert.match(response.text, /仅以私聊文字回复。\n你可以分析 2 个群/u);
+  assert.deepEqual(response.media, []);
+  f.config.refresh = async () => { throw new Error('configuration_sync_rejected'); };
+  const failed = await f.post('/delivery/claim', { id: response.id });
+  assert.equal(failed.error, 'configuration_not_synchronized');
+  assert.equal(f.store.diagnostic(response.id).status, 'rejected');
+  assert.equal(f.store.db.prepare('SELECT COUNT(*) AS n FROM pending_conversations').get().n, 0);
+});

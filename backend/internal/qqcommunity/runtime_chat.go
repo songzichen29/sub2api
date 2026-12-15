@@ -41,6 +41,8 @@ type RuntimeChatConfig struct {
 	ProactiveGroups      []string `json:"proactive_groups"`
 	ProactiveTimes       []string `json:"proactive_times"`
 	ProactiveIdleMinutes int      `json:"proactive_idle_minutes"`
+
+	Analysis *AnalysisAccess `json:"analysis,omitempty"`
 }
 
 func DefaultRuntimeChatConfig() RuntimeChatConfig {
@@ -63,6 +65,9 @@ func validateRuntimeChat(c Config) error {
 			return errors.New("私聊用户须为不重复的有效 QQ 号，不能填写机器人自身")
 		}
 		seenUsers[user] = true
+	}
+	if access := r.Analysis; access != nil && access.Owner != "" && !seenUsers[access.Owner] {
+		return errors.New("数据分析负责人须在私聊名单内")
 	}
 	if len(r.ProactiveGroups) > 100 || len(r.ProactiveTimes) > 24 || r.ProactiveIdleMinutes < 0 || r.ProactiveIdleMinutes > 1440 {
 		return errors.New("热群最多配置 100 个群、24 个时间点，安静时长须为 0～1440 分钟")
@@ -160,7 +165,7 @@ func runtimePolicy(c Config) map[string]any {
 	if c.ChatProtocol == "responses" {
 		api = "openai-responses"
 	}
-	return map[string]any{
+	policy := map[string]any{
 		"enabled": c.Enabled && r.Enabled, "chat_disabled": c.ChatDisabled,
 		"bot_id": c.AppID, "groups": c.AllowedGroups, "group_policies": c.GroupPolicies,
 		// Group administrators are not global owners. Keep the exact bot/group scope.
@@ -182,6 +187,10 @@ func runtimePolicy(c Config) map[string]any {
 		"proactive_groups": r.ProactiveGroups, "proactive_times": r.ProactiveTimes,
 		"proactive_idle_minutes": r.ProactiveIdleMinutes, "welcome_enabled": r.WelcomeEnabled,
 	}
+	if r.Analysis != nil && c.allowsAnalysis(r.Analysis.Owner) {
+		policy["analysis"] = map[string]string{"owner": r.Analysis.Owner, "version": c.analysisVersion()}
+	}
+	return policy
 }
 
 func (c Config) allowsPrivateChat(member string) bool {

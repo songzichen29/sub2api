@@ -90,6 +90,8 @@ export default { qqbot: {
   runtimeChat: {
     privateTitle: 'Private chat with the bot', privateEnabled: 'Allow listed users to chat privately', privateUsers: 'Allowed QQ IDs (separate with commas, spaces or newlines)',
     privateHelp: 'Only listed users can chat privately; an empty list allows nobody. In private chat, they can manage the voice, reply mode and persona of all enabled groups. Group messages do not grant this permission; account permissions remain unchanged. Feature settings and quotas still apply. Disabling preserves the list and does not affect account binding.',
+    analysisOwner: 'Private analytics operator', analysisOff: 'Analytics off',
+    analysisHelp: 'Only the operator can query analytics in private chat. The bot automatically finds groups it shares with this QQ account and reports totals for members, bot friends, linked accounts, usage and spend.',
     diagnostics: 'Live chat execution records', metricsPending: 'Chat metrics are missing or stale. Refresh to synchronize; unknown usage is not zero.', syncedAt: 'Last synchronized: {time}',
     metrics: { daily_calls: 'Chat calls today', daily_sent: 'Confirmed deliveries today', daily_failed: 'Failed or cancelled today', unconfirmed: 'Sending or unconfirmed today', queued: 'Queued', active: 'Running' },
     recentHelp: 'Latest 20 execution records including skip reasons. Conversation identifiers and status only, without message content. Records may be from the last synchronization.',
@@ -815,7 +817,7 @@ export default { qqbot: {
   "eventsHelp": "Configure OneBot reverse WebSocket in NapCat, keep the bot QQ logged in, and report group messages and membership changes. Send 帮助 for all commands. Activity and image commands work without a mention; chat requires mentioning the bot or sending /聊天 followed by your question. Selected groups can enable autonomous replies. Invitation rewards require join events containing an inviter. Moderation requires QQ group administrator rights.",
   "allowedGroups": "Allowed group QQ IDs",
   "groupsPlaceholder": "One QQ group number per line",
-  "groupsHelp": "Save the bot QQ and OneBot Token, configure reverse WebSocket in NapCat, scan to log in, and add the bot to your group. Refresh after a group event to select a discovered group, or enter its QQ group number manually. At least one allowed group is required to enable the bot.",
+  "groupsHelp": "After the bot signs in to NapCat and receives a group event, refresh to choose which groups to enable. For private analytics, leave this list empty. The bot automatically finds groups it shares with the operator.",
   "discoveredGroups": "Automatically discovered groups",
   "discoveredGroupsHelp": "Deleting clears the discovery record and keeps the allowed groups unchanged. New events from this group will make it appear again.",
   "deleteDiscoveredGroup": "Delete discovered group {id}",

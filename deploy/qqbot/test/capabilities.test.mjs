@@ -4,23 +4,30 @@ import { mkdtempSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../src/store.mjs';
-import { validateImages,executeCapability,capabilityReply } from '../src/capabilities.mjs';
+import { availableTools, analysisTools } from '../src/tool-definitions.mjs';
+import { validateImages,executeCapability } from '../src/capabilities.mjs';
 
 const png={mimeType:'image/png',data:'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKElEQVR4nO3NsQ0AAAzCMP5/un0CNkuZ41wybXsHAAAAAAAAAAAAxR4yw/wuPL6QkAAAAABJRU5ErkJggg=='};
 
-test('capability questions report actual switches without executing a task or denying the account service',()=>{
- const c={image_generation_enabled:true,image_input_enabled:true,web_enabled:true,memes_enabled:true,collect_memes:true};
- for(const text of ['你手上有什么工具调用','你现在能生图、看图、发和收藏表情包、联网、查我的余额吗？','你现在能生图、看图、发和收藏表情包、联网、查我的余额吗？简短准确说，不要实际查询或执行任何操作。','你为什么不能生成图片']) {
-  const reply=capabilityReply(text,c);assert.match(reply,/直接识别/u);assert.match(reply,/余额/u);assert.match(reply,/联网搜索/u);
- }
- assert.equal(capabilityReply('画一张疯狂水世界启动的图片',c),undefined);
- assert.equal(capabilityReply('图片你看不看得懂',c),undefined);
- assert.equal(capabilityReply('帮我查余额',c),undefined);
- assert.equal(capabilityReply('你能收集表情包吗？或者发送表情包吗 给我随便发一个表情包',c),undefined);
- assert.equal(capabilityReply('你手上有什么工具调用？给我发一个表情包',c),undefined);
- const off=capabilityReply('你手上有什么工具调用',{});assert.ok(!off.includes('联网搜索'));assert.ok(!off.includes('自然语言生图'));
- assert.match(capabilityReply('你现在支持语音吗？',c),/御姐语音合成/u);
+test('the model sees only the capabilities allowed in this conversation', () => {
+  const c = { private_users: ['789', '790'], analysis: { owner: '789', version: 'v1' },
+    web_enabled: true, image_generation_enabled: true, memes_enabled: true, collect_memes: true };
+  const owner = { group: false, sender: '789', chat: '789' };
+  const group = { ...owner, group: true, chat: '456' };
+  assert.ok(analysisTools.every(name => availableTools(c, owner).includes(name)));
+  for (const input of [group, { group: false, sender: '790', chat: '790' }]) {
+    assert.ok(analysisTools.every(name => !availableTools(c, input).includes(name)));
+  }
+  assert.ok(analysisTools.every(name => !availableTools({ ...c, analysis: undefined }, owner).includes(name)));
+  assert.ok(!availableTools(c, group).includes('send_group_message'));
+  assert.ok(availableTools(c, group).includes('web_search'));
+  assert.deepEqual(availableTools(c, { ...group, proactive: true }), []);
+  c.web_enabled = false;
+  c.group_policies = [{ group_id: '456', disable_images: true }];
+  assert.ok(!availableTools(c, group).some(name => ['web_search', 'web_fetch', 'send_meme', 'generate_image', 'edit_image'].includes(name)));
+  assert.ok(availableTools(c, owner).includes('generate_image'));
 });
+
 test('media tool effects bind to the verified sender, persist assets, isolate collections and honor toggles',async t=>{
  const root=mkdtempSync(join(tmpdir(),'qq-tools-')),store=new Store(join(root,'db'),join(root,'raw'));
  t.after(()=>{store.db.close();rmSync(root,{recursive:true,force:true});});

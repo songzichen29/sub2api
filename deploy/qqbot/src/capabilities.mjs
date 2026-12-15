@@ -1,28 +1,9 @@
 import { boundedText } from './policy.mjs';
 import { sensitiveText } from './memory.mjs';
 import { chatAllowed } from './chat-policy.mjs';
+import { analysisTools, canAnalyze } from './tool-definitions.mjs';
 import { replyVoice, voiceReplyForbidden, voiceCatalog } from './voice.mjs';
 import { effectiveReplySettings } from './reply-settings.mjs';
-
-// Capability descriptions come from the live configuration. A language model
-// must not turn an old "I have no tools" answer into the current product state.
-export function capabilityReply(text,c) {
-  const categories=[/生图|画图|生成图片/u,/看图|识图|图片/u,/表情包/u,/联网|上网/u,/余额|用量|抽奖/u,/语音|朗读/u];
-  const count=categories.filter(p=>p.test(text)).length;
-  const tools=/(?:你|机器人|小碗).{0,16}(?:什么|哪些|几个|有哪些|有什么).{0,8}(?:工具|功能|能力)/u.test(text);
-  const question=/^你(?:现在|目前)?(?:能|可以|是否能|是否可以|支持).{0,100}?(?:吗|么)(.*)$/u.exec(text);
-  const styleOnly=/^(?:(?:请)?(?:简短|简单|准确|简要)+(?:地)?(?:回答|说|介绍|说明)(?:一下)?|(?:不要|不用|无需)(?:实际)?(?:查询|执行|调用|任何|操作|工具|或|和)+|[？?。！!，,；;\s])*$/u;
-  const why=/^你(?:为什么|为啥|怎么)(?:不能|无法|不可以|不支持).{0,40}(?:生图|生成图片|发图|看图|联网|查余额)[？?。！!\s]*$/u.test(text);
-  const task=/(?:吗|么|[？?。！!，,])\s*(?:帮我|给我|替我|请|画|生成|发送|发一|查)/u.test(text);
-  if(task || (!tools && !(count>=1 && (why || (question && styleOnly.test(question[1])))))) return;
-  const enabled=[];
-  if(c.image_generation_enabled) enabled.push('自然语言生图和原图编辑（已开放会话）');
-  if(c.image_input_enabled) enabled.push('直接识别发来或引用的图片');
-  if(c.web_enabled) enabled.push('联网搜索和读取网页');
-  if(c.memes_enabled) enabled.push(c.collect_memes?'发送、收藏表情包':'发送表情包');
-  enabled.push('按命令合成 QQ 语音（例如“御姐语音合成 你好”）');
-  return '当前支持：'+[...enabled,'用自然语言查询你本人绑定账号的余额、今日用量和抽奖次数'].join('；')+'。直接说要做什么即可，实际查询和图片投递以系统结果为准。';
-}
 
 export function validateImages(images=[]) {
   if (!Array.isArray(images) || images.length>4) throw new Error('invalid_image');
@@ -47,6 +28,10 @@ export async function executeCapability({name,args}, context, {config,store,site
   if (input.proactive) throw Object.assign(new Error('主动热群没有用户授权，不执行账户或图片工具'), {code:'proactive_tool_denied'});
   if(!chatAllowed(c,input)) throw Object.assign(new Error('本会话已停用'), {code:'scope_denied'});
   context.signal?.throwIfAborted();
+  // 群名称和模型名称来自外部。拿到分析数据后，不能再将其用作外发、联网或写入参数。
+  if (context.analyzed && !analysisTools.includes(name) && !['list_voices', 'get_reply_settings', 'list_reply_groups'].includes(name)) {
+    throw new Error('分析回合仅限只读查询，结果只以私聊文字回复');
+  }
   if (name === 'send_group_message') {
     if (input.group) throw new Error('跨群发送仅允许白名单用户在私聊中操作');
     return sendGroupMessage(args, context);
@@ -59,6 +44,16 @@ export async function executeCapability({name,args}, context, {config,store,site
     return { status: 'selected', mode: args.mode, notice: '仅设置本条回答方式，尚未生成或发送语音；请继续输出实际答案。' };
   }
   const call=(body,options={})=>siteTool({...body,group_id:input.group?input.chat:'',member_id:input.sender,message_id:input.message_id},{signal:context.signal,...options});
+  if (analysisTools.includes(name)) {
+    if (!canAnalyze(c, input)) throw new Error('只有获授权的负责人可以在本人私聊中查询');
+    const result = await call({ tool: name, analysis_session: context.session, version: context.analysisScope,
+      ...(name === 'community_analyze' ? { analysis: args } : {}) });
+    const current = config.snapshot();
+    if (!chatAllowed(current, input) || !canAnalyze(current, input) ||
+        current.analysis.version !== context.analysisScope) throw new Error('analysis_revoked');
+    context.analyzed = true;
+    return result;
+  }
   if (['list_reply_groups', 'get_reply_settings', 'update_reply_settings'].includes(name)) {
     if (input.group) throw new Error('请在已允许的私聊中管理回复设置，群内消息不能修改这些设置');
     if (name !== 'update_reply_settings') return call({ tool: name });

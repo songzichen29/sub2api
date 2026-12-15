@@ -76,7 +76,7 @@ export function actionReport(store, parent) {
     }
     lines.push(`回复设置${action.status === 'failed' ? '未保存' : '保存结果未确认，请查询当前设置，不要重复提交'}${action.reason ? '；' + action.reason : ''}。`);
   }
-  const queries = actions.filter(action => !['send_group_message', 'update_reply_settings'].includes(action.name)).map(action => {
+  const queries = actions.filter(action => ['list_voices', 'list_reply_groups', 'get_reply_settings'].includes(action.name)).map(action => {
     const name = { list_voices: '音色目录', list_reply_groups: '群列表', get_reply_settings: '回复设置' }[action.name];
     if (action.status !== 'read') return `${name}查询${action.status === 'failed' ? '失败' : '尚未完成'}${action.reason ? '：' + action.reason : ''}。`;
     if (action.name === 'list_voices') return '本轮查询的可用音色：' + action.details.voices.join('、') + '。';

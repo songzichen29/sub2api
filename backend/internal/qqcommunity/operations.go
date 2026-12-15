@@ -110,10 +110,14 @@ type DiagnosticCheck struct {
 }
 
 func configChecks(c Config, group string) []DiagnosticCheck {
+	access := DiagnosticCheck{"groups", len(c.AllowedGroups) > 0, "至少允许一个群"}
+	if group == "" && c.RuntimeChat.Enabled && len(c.AllowedGroups) == 0 {
+		access = DiagnosticCheck{"private_chat", c.RuntimeChat.PrivateChatEnabled && len(c.RuntimeChat.PrivateUsers) > 0, "未开放群聊，已允许指定 QQ 私聊"}
+	}
 	checks := []DiagnosticCheck{
 		{"enabled", c.Enabled, "机器人总开关"},
 		{"credentials", c.AppID != "" && c.AppSecret != "", "机器人 QQ 和 OneBot Token 已配置"},
-		{"groups", len(c.AllowedGroups) > 0, "至少允许一个群"},
+		access,
 		{"chat", !c.ChatDisabled, "AI 聊天开关"},
 		{"model", c.BaseURL != "" && c.APIKey != "" && c.ChatModel != "", "聊天模型连接信息完整"},
 		{"quota", c.TotalDailyChatLimit > 0 && c.DailyChatLimit > 0, "聊天总额度和成员额度大于零"},

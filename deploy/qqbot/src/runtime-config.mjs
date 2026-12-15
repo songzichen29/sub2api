@@ -11,7 +11,7 @@ export class RuntimeConfig {
     return this.value;
   }
   policy() {
-    const { model_api_key, persona, base_persona, knowledge_prompt, reply_settings, ...policy } = this.snapshot();
+    const { model_api_key, persona, base_persona, knowledge_prompt, reply_settings, analysis, ...policy } = this.snapshot();
     return policy;
   }
   async request(stage, url, options) {

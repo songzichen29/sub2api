@@ -90,6 +90,8 @@ export default { qqbot: {
   runtimeChat: {
     privateTitle: '与机器人私聊', privateEnabled: '允许指定用户私聊', privateUsers: '允许的 QQ 号（逗号、空格或换行分隔）',
     privateHelp: '仅名单内用户可私聊，留空不开放。名单用户可在私聊中管理全部已开放群的音色、回复方式和人设，群内发言不授予此权限；账户权限不变。各功能仍受开关和额度限制。关闭后保留名单，不影响绑定流程。',
+    analysisOwner: '私聊数据分析负责人', analysisOff: '关闭数据分析',
+    analysisHelp: '仅负责人可在私聊中查询。机器人按负责人的 QQ 自动识别共同群，只返回群成员、机器人好友、站点绑定和用量消费的统计结果。',
     diagnostics: '实际聊天运行记录', metricsPending: '聊天指标未同步或已过期，请刷新；此时不把未知用量显示为零。', syncedAt: '最后同步：{time}',
     metrics: { daily_calls: '今日聊天调用', daily_sent: '今日确认送达', daily_failed: '今日失败或取消', unconfirmed: '今日发送中或未确认', queued: '排队中', active: '处理中' },
     recentHelp: '最近20条运行记录，含跳过原因；仅展示会话标识和状态，不展示聊天正文。历史记录可能来自上次同步。',
@@ -815,7 +817,7 @@ export default { qqbot: {
   "eventsHelp": "在 NapCat 配置 OneBot 反向 WebSocket，保持机器人 QQ 登录并上报群消息和成员变更。群内发送“帮助”查看全部指令；活动指令和生图无需 {'@'}，普通聊天需 {'@'} 机器人，也可发送 /聊天 问题；指定群可开启自主回复。邀请奖励依赖带邀请人信息的入群事件，群管操作要求机器人在 QQ 群具有管理员权限。",
   "allowedGroups": "允许使用的群 QQ 号码",
   "groupsPlaceholder": "每行一个 QQ 群号",
-  "groupsHelp": "先保存机器人 QQ 和 OneBot Token，在 NapCat 配置反向 WebSocket 并扫码登录，将机器人加入目标群。收到群事件后，刷新可从发现的群中添加；也可手动填写 QQ 群号。没有允许的群时不能启用。",
+  "groupsHelp": "机器人登录 NapCat 后，收到群事件即可刷新并从发现的群中选择要开放的群。只用私聊分析时可留空，机器人会按负责人 QQ 自动识别共同群。",
   "discoveredGroups": "自动识别的群",
   "discoveredGroupsHelp": "删除仅清除识别记录，不影响允许群配置；收到该群的新事件后会再次显示。",
   "deleteDiscoveredGroup": "删除自动识别的群 {id}",

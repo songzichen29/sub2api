@@ -16,6 +16,7 @@ export function groupAdministrator(c, input) {
 }
 
 export const publicErrors = {
+  analysis_revoked: '数据分析授权已变化，本次结果未发送。请重新查询。',
   moderation_blocked: '原消息已被防刷屏拦截，本次不生成或发送回复。',
   event_check_failed: '消息权限或防刷屏状态暂时无法确认，本次未执行，请稍后重试。',
   voice_explicitly_declined: '本条消息明确要求不用语音，请使用文字回复。',

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -27,6 +28,10 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	decoded.RuntimeChat = DefaultRuntimeChatConfig()
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
+	}
+	// 只开私聊时仍向管理页和桥提供空数组，空名单不授予任何群权限。
+	if decoded.AllowedGroups == nil {
+		decoded.AllowedGroups = []string{}
 	}
 	// Spam reporting is retired. Ignore the old switch in saved settings and
 	// requests so it cannot collect evidence or authorize queued punishments.
@@ -221,8 +226,11 @@ func validateConfig(c Config) error {
 	if !validImageOutputFormat(c.ImageOutputFormat) {
 		return errors.New("生图格式须为默认、png、jpeg、webp 或 gif")
 	}
-	if c.Enabled && (c.AppID == "" || c.AppSecret == "" || len(c.AllowedGroups) == 0) {
-		return errors.New("启用前请填写 QQ 凭据和允许使用的群")
+	if c.Enabled && (c.AppID == "" || c.AppSecret == "") {
+		return errors.New("启用前请填写机器人 QQ 和 OneBot Token")
+	}
+	if c.Enabled && !c.RuntimeChat.Enabled && len(c.AllowedGroups) == 0 {
+		return errors.New("启用群机器人前请配置允许使用的群")
 	}
 	if c.Enabled && !c.ChatDisabled && (c.BaseURL == "" || c.APIKey == "" || c.ChatModel == "") {
 		return errors.New("启用 AI 聊天前请填写中转地址、API Key 和聊天模型；也可先关闭 AI 聊天")
@@ -292,12 +300,22 @@ func (s *Service) saveConfigChecked(ctx context.Context, update func(Config) (Co
 	if old.RuntimeChat.Enabled && !c.RuntimeChat.Enabled {
 		c.RuntimeChat = old.RuntimeChat
 	}
+	// 旧版页面不认识分析授权；显式提交空负责人表示关闭。
+	if prior := old.RuntimeChat.Analysis; c.RuntimeChat.Analysis == nil && prior != nil {
+		c.RuntimeChat.Analysis = prior
+		if prior.Owner != "" && !slices.Contains(c.RuntimeChat.PrivateUsers, prior.Owner) {
+			c.RuntimeChat.Analysis = &AnalysisAccess{}
+		}
+	}
 	c.retireNativeChat()
 	c.SectionVersions = nil
 	c.Moderation.ReportEnabled = false
 	c.CustomCommands = normalizeCustomCommands(c.CustomCommands)
 	c.SiteKnowledge = normalizeSiteKnowledge(old.SiteKnowledge, c.SiteKnowledge)
 	c.AppID = strings.TrimSpace(c.AppID)
+	if old.AppID != "" && old.AppID != c.AppID && c.RuntimeChat.Analysis != nil && c.RuntimeChat.Analysis.Owner != "" {
+		return c, errors.New("更换机器人前请先关闭私聊数据分析，再为新账号单独授权")
+	}
 	c.GroupAdmins = normalizeGroupAdmins(c.GroupAdmins)
 	c.Moderation.Exemptions = normalizeModerationExemptions(c.Moderation.Exemptions)
 	c.BaseURL = strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")

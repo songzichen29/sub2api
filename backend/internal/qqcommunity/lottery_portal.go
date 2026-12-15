@@ -268,15 +268,8 @@ func (s *Service) UserLotteryMembership(ctx context.Context, uid int64) (Lottery
 	return out, nil
 }
 
-type lotteryMemberCall func(context.Context, Config, string, any) (json.RawMessage, error)
-
-func probeLotteryMembership(ctx context.Context, c Config, group, member string, call lotteryMemberCall) string {
-	raw, err := call(ctx, c, "get_group_member_info", map[string]any{"group_id": group, "user_id": member, "no_cache": true})
-	var info struct {
-		Group obID `json:"group_id"`
-		User  obID `json:"user_id"`
-	}
-	if err == nil && json.Unmarshal(raw, &info) == nil && string(info.Group) == group && string(info.User) == member {
+func probeLotteryMembership(ctx context.Context, c Config, group, member string, call oneBotCaller) string {
+	if groupMemberInfoMatches(ctx, c, group, member, call) {
 		return "member"
 	}
 	// A failed individual lookup may mean permission or connectivity failure.
@@ -284,7 +277,7 @@ func probeLotteryMembership(ctx context.Context, c Config, group, member string,
 	if ctx.Err() != nil {
 		return "unknown"
 	}
-	raw, err = call(ctx, c, "get_group_member_list", map[string]any{"group_id": group, "no_cache": true})
+	raw, err := call(ctx, c, "get_group_member_list", map[string]any{"group_id": group, "no_cache": true})
 	var members []struct {
 		Group obID `json:"group_id"`
 		User  obID `json:"user_id"`
