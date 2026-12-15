@@ -2,11 +2,11 @@ import http from 'node:http';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { authorized, scopeKey, opaqueKey, boundedText, routeEvent, messageText } from './policy.mjs';
+import { authorized, scopeKey, opaqueKey, boundedText, routeEvent, messageText, isImageStatusQuestion } from './policy.mjs';
 import { quotaLimits } from './quota.mjs';
 import { bytes, conversationScope, prepareMemory, retrieveMemory, sensitiveText } from './memory.mjs';
 import { validateImages, executeCapability } from './capabilities.mjs';
-import { analysisTools, availableTools, canAnalyze, toolGuidance } from './tool-definitions.mjs';
+import { analysisTools, availableTools, canAnalyze, siteQueryTools, toolGuidance } from './tool-definitions.mjs';
 import { beijingTime, localRecords, timeGuidance, timezone } from './time.mjs';
 import { nextProactive, canDeliverProactive, proactiveAllowed } from './proactive.mjs';
 import { ConversationScheduler } from './scheduler.mjs';
@@ -171,9 +171,16 @@ export function createBridge({ config, token, store, root, makeHarness, siteTool
     store.setTurnContext(id, scope, input.message_id, input.sender);
     c.toolNames = availableTools(c, input);
     if (canAnalyze(c, input)) c.analysisScope = c.analysis.version;
+    const imageFollowup = !input.group && !input.proactive && !receivedImages && isImageStatusQuestion(text) &&
+      (!input.quote || (input.quote.available && input.quote.sender === input.sender));
     let worker, synthesizing = false;
     try {
       store.recordStatus(id,'running');
+      if (imageFollowup) {
+        const result = await executeCapability({ name: 'get_image_status', args: {} }, { input, signal }, { config, siteTool });
+        store.finish(id, 'completed', result.message);
+        return { id, text: result.message };
+      }
       if (voiceRequest?.mode === 'read') {
         synthesizing = true;
         const media = await speech(voiceRequest, { signal });
@@ -279,7 +286,7 @@ export function createBridge({ config, token, store, root, makeHarness, siteTool
     } catch (error) {
       store.finish(id, 'failed');
       store.discardPending(id);
-      if (voiceRequest?.mode !== 'read') {
+      if (!imageFollowup && voiceRequest?.mode !== 'read') {
         if (!proactiveJob) store.dropConversation(scope);
         await discardRuntime(scope);
       }
@@ -294,6 +301,7 @@ export function createBridge({ config, token, store, root, makeHarness, siteTool
       }
       if (signal?.aborted) throw new Error('turn_expired');
       if (Object.hasOwn(publicErrors, error.message)) throw error;
+      if (imageFollowup) throw new Error('image_status_unavailable', { cause: error });
       throw new Error(synthesizing ? 'voice_request_failed' : 'model_unavailable');
     } finally { if(worker)toolContexts.delete(worker.token); }
   }
@@ -379,7 +387,7 @@ export function createBridge({ config, token, store, root, makeHarness, siteTool
         if(!state.calls.has(input.call_id)) {
           const action = ['send_group_message', 'update_reply_settings'].includes(input.name);
           const analysis = analysisTools.includes(input.name);
-          const query = analysis || ['list_voices', 'list_reply_groups', 'get_reply_settings'].includes(input.name);
+          const query = analysis || siteQueryTools.includes(input.name) || ['list_voices', 'list_reply_groups', 'get_reply_settings'].includes(input.name);
           if (action || query) store.beginAction(state.id, input.call_id, input.name, action ? actionDetails(input.name, input.args) : {});
           const recordAction = status => store.finishAction(state.id, input.call_id, status);
           const job=(async()=>{

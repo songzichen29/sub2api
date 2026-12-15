@@ -21,9 +21,24 @@ class BridgeError(RuntimeError):
 
 
 class PartialDelivery(RuntimeError):
-    def __init__(self, receipts):
+    def __init__(self, receipts, stage, all_confirmed):
         super().__init__("QQ_delivery_unconfirmed")
-        self.receipts = receipts
+        self.stage = stage
+        self.status = "partial" if receipts else "unconfirmed"
+        if all_confirmed:
+            self.status = "sent"
+
+
+def delivery_notice(stage, error, receipts):
+    if receipts:
+        return "QQ 只确认了部分回复，其余内容没有确认送达，不会自动重发。"
+    if stage in ("qq_send", "qq_receipt", "finish"):
+        return "回复已经生成，QQ 发送结果暂时无法确认，不会自动重发。"
+    if isinstance(error, BridgeError):
+        return str(error)
+    if stage == "claim":
+        return "回复已经生成，但未能确认发送权限，本次没有发送。"
+    return "暂时无法确认这次对话的处理结果，请先核对已收到的消息。"
 
 
 @register("sub2api_dsh_bridge", "songzichen29", "QQ DSH 会话桥", "0.1.0")
@@ -38,8 +53,15 @@ class DSHBridge(Star):
         self.pending = {}
         self.proactive_task = None
 
+    def http_session(self):
+        if self.http is None:
+            # 桥在空闲 5 秒后关闭连接。提前释放空闲连接，不重试可能已执行的 POST。
+            self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=235),
+                                              connector=aiohttp.TCPConnector(keepalive_timeout=4))
+        return self.http
+
     async def initialize(self):
-        self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=235))
+        self.http_session()
         # Always poll so enabling hot-group moments in the site takes effect
         # without a plugin restart or a new incoming QQ message.
         self.proactive_task = asyncio.create_task(self.proactive())
@@ -52,9 +74,7 @@ class DSHBridge(Star):
             await self.http.close()
 
     async def call(self, path, body):
-        if self.http is None:
-            self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=235))
-        async with self.http.post(
+        async with self.http_session().post(
             "http://bridge:8787" + path, json=body,
             headers={"x-bridge-token": self.token},
         ) as response:
@@ -129,23 +149,27 @@ class DSHBridge(Star):
     async def deliver(self, bot, result, chat, is_group, receipts=None):
         # Keep the caller's list updated even when cancellation interrupts a send.
         receipts = receipts if receipts is not None else []
+        stage = "packet"
         try:
-            for packet in message_packets(result):
+            packets = message_packets(result)
+            for packet in packets:
+                stage = "qq_send"
                 target = {"group_id": int(chat)} if is_group else {"user_id": int(chat)}
                 response = await bot.api.call_action("send_group_msg" if is_group else "send_private_msg", message=packet, **target)
+                stage = "qq_receipt"
                 receipts.append(receipt_id(response))
                 if result.get("id"):
+                    stage = "receipt"
                     await self.call("/delivery/receipt", {"id": result["id"], "message_ids": [receipts[-1]]})
         except Exception as error:
-            raise PartialDelivery(receipts) from error
+            # 最后一段已取得 QQ 消息 ID 时，仍由 finish 按完整回执记账。
+            raise PartialDelivery(receipts, stage, stage == "receipt" and len(receipts) == len(packets)) from error
         if not receipts:
             raise RuntimeError("QQ_delivery_unconfirmed")
         return receipts
 
     async def policy(self):
-        if self.http is None:
-            self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=235))
-        async with self.http.get("http://bridge:8787/policy", headers={"x-bridge-token": self.token}, timeout=aiohttp.ClientTimeout(total=8)) as response:
+        async with self.http_session().get("http://bridge:8787/policy", headers={"x-bridge-token": self.token}, timeout=aiohttp.ClientTimeout(total=8)) as response:
             if response.status != 200:
                 raise RuntimeError("configuration_not_synchronized")
             self.cfg = await response.json()
@@ -291,6 +315,7 @@ class DSHBridge(Star):
             await event.send(MessageChain().message("目前支持把文字合成为语音，但还不能识别你发来的语音。请改发文字，或先在 QQ 中转成文字。"))
             self.last_reply[chat] = time.time()
             return
+        stage, status, receipts = "prepare", "unconfirmed", []
         try:
             load_images = should_load_images(cfg.get("image_input_enabled", False), direct, received_images)
             tool_images = (cfg.get("collect_memes", False) and requests_collection(text)) or requests_image_edit(text)
@@ -324,32 +349,38 @@ class DSHBridge(Star):
                     "sender": str((quote or {}).get("user_id", "")),
                     "name": str((quote or {}).get("sender", {}).get("card") or (quote or {}).get("sender", {}).get("nickname") or "")[:80],
                     "text": quote_text[:6000], "truncated": len(quote_text) > 6000}
+            stage = "turn"
             result = await self.call("/turn", payload)
             answer = result.get("text", "").strip()
             if (not answer or answer == "[跳过]") and not result.get("media"):
                 return
+            stage = "claim"
             claim = await self.call("/delivery/claim", {"id": result["id"]})
             if not claim.get("claimed"):
                 return
-            status, receipts = "unconfirmed", []
+            stage = "qq_send"
             try:
                 # Full output is split; an ambiguous send is never replayed.
                 await self.deliver(event.bot, result, chat, is_group, receipts)
                 status = "sent"
-                self.last_reply[chat] = time.time()
             except PartialDelivery as error:
-                receipts = error.receipts
-                status = "partial" if receipts else "unconfirmed"
+                status = error.status
                 raise
             finally:
+                if status == "sent":
+                    self.last_reply[chat] = time.time()
                 if status == "unconfirmed" and receipts:
                     status = "partial"
+                stage = "finish"
                 await self.call("/delivery/finish", {"id": result["id"], "status": status, "message_ids": receipts})
         except Exception as error:
-            logger.warning("QQ DSH bridge turn failed: %s", str(error) if isinstance(error, BridgeError) else type(error).__name__)
-            if direct:
-                # This notice does not assert that the original message was delivered.
-                await event.send(MessageChain().message(str(error) if isinstance(error, BridgeError) else "这次对话暂时没有完成，请稍后再试；站点签到、余额等指令仍走原服务。"))
+            if isinstance(error, PartialDelivery):
+                stage = error.stage
+                error = error.__cause__
+            logger.warning("QQ DSH stage=%s confirmed=%d error=%s", stage, len(receipts), type(error).__name__)
+            if not direct or status == "sent":
+                return
+            await event.send(MessageChain().message(delivery_notice(stage, error, receipts)))
 
     async def proactive(self):
         while True:
@@ -388,8 +419,7 @@ class DSHBridge(Star):
                 status = "sent"
                 self.last_reply[chat] = time.time()
             except PartialDelivery as error:
-                receipts = error.receipts
-                status = "partial" if receipts else "unconfirmed"
+                status = error.status
                 raise
             finally:
                 if status == "unconfirmed" and receipts:

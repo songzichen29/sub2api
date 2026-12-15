@@ -10,9 +10,20 @@ import (
 
 const runtimePrivateQueryCreate = "RUNTIME_PRIVATE_QUERY_CREATE"
 
-func (s *Service) enqueueRuntimePrivateQuery(ctx context.Context, c Config, e Event, raw json.RawMessage) error {
+var privateAccountKinds = map[string]string{"我的余额": "account_balance", "今日用量": "today_usage", "抽奖次数": "lottery_chances"}
+
+func (s *Service) enqueueRuntimePrivateQuery(ctx context.Context, c Config, e Event, toolKind string) error {
 	if e.GroupID != "" || !c.allowsPrivateChat(e.Author.MemberID) || !runtimeMessageID.MatchString(e.ID) {
 		return ErrDisabled
+	}
+	raw, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	// 保留原指令去重键；同一条私聊经工具查询多项时，每项独立去重。
+	key := runtimePrivateQueryCreate + ":" + e.Author.MemberID + ":" + e.ID
+	if toolKind != "" {
+		key += ":" + toolKind
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -30,7 +41,7 @@ func (s *Service) enqueueRuntimePrivateQuery(ctx context.Context, c Config, e Ev
 		return errors.New("机器人队列已满")
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO qqc_jobs(id,app_id,event_key,event_type,group_id,member_id,message_id,payload,kind)
- VALUES($1,$2,$3,$4,'',$5,$6,$7,'query') ON CONFLICT(app_id,event_key) DO NOTHING`, randomID(), c.AppID, runtimePrivateQueryCreate+":"+e.Author.MemberID+":"+e.ID, runtimePrivateQueryCreate, e.Author.MemberID, e.ID, string(raw))
+ VALUES($1,$2,$3,$4,'',$5,$6,$7,'query') ON CONFLICT(app_id,event_key) DO NOTHING`, randomID(), c.AppID, key, runtimePrivateQueryCreate, e.Author.MemberID, e.ID, string(raw))
 	if err != nil {
 		return err
 	}
@@ -44,7 +55,7 @@ func (s *Service) runRuntimePrivateQuery(ctx context.Context, c Config, j Job) e
 		return err
 	}
 	cmd, arg := command(e.Content)
-	kind := map[string]string{"我的余额": "account_balance", "今日用量": "today_usage", "抽奖次数": "lottery_chances"}[cmd]
+	kind := privateAccountKinds[cmd]
 	if kind == "" || arg != "" || e.Author.MemberID != j.MemberID || e.GroupID != "" {
 		return errors.New("私聊仅支持查询本人余额、今日用量和抽奖次数")
 	}

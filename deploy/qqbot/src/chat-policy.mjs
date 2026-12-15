@@ -31,6 +31,7 @@ export const publicErrors = {
   delivery_disabled: '当前会话或图片发送权限已关闭，本次回复已取消。',
   configuration_not_synchronized: '聊天配置暂未同步，请稍后重试。',
   previous_execution_unconfirmed: '这条消息已有执行记录，结果尚未确认，系统不会重复执行。',
+  image_status_unavailable: '暂时查不到原图的生成和发送记录，本次没有重新提交生图任务。',
   invalid_image: '图片格式、数量或大小不符合要求，请每次发送至多4张、单张不超过6MB、合计不超过12MB。',
   voice_text_missing: '请在语音合成命令后填写要朗读的文本，或引用一条文字消息后发送“语音合成”。',
   voice_quote_unavailable: '无法读取这条引用消息，请重新引用当前会话内的消息，或直接填写要朗读的文本。',

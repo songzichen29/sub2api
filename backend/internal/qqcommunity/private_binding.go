@@ -3,7 +3,6 @@ package qqcommunity
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -141,11 +140,7 @@ func (s *Service) handlePrivateBinding(ctx context.Context, c Config, in obEvent
 		if cmd := privateAccountCommand(in); cmd != "" && c.allowsPrivateChat(memberID) {
 			e := oneBotMessageEvent(in)
 			e.Content = "/" + cmd
-			raw, err := json.Marshal(e)
-			if err != nil {
-				return err
-			}
-			return s.enqueueRuntimePrivateQuery(ctx, c, e, raw)
+			return s.enqueueRuntimePrivateQuery(ctx, c, e, "")
 		}
 		if code == "/绑定" || code == "绑定" {
 			return s.sendOneBotPrivate(ctx, c, memberID, "", "请先在已开放的群里发送 /绑定，再按私聊提示提交网站绑定码。")

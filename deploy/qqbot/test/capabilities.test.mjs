@@ -20,6 +20,9 @@ test('the model sees only the capabilities allowed in this conversation', () => 
   }
   assert.ok(analysisTools.every(name => !availableTools({ ...c, analysis: undefined }, owner).includes(name)));
   assert.ok(!availableTools(c, group).includes('send_group_message'));
+  assert.ok(!availableTools(c, group).includes('query_my_account'));
+  assert.ok(availableTools(c, owner).includes('query_my_account'));
+  assert.ok(availableTools(c, owner).includes('get_image_status'));
   assert.ok(availableTools(c, group).includes('web_search'));
   assert.deepEqual(availableTools(c, { ...group, proactive: true }), []);
   c.web_enabled = false;
@@ -76,6 +79,29 @@ test('private tools bind to the allowed sender and reject permission revocation'
  c.private_users=[];
  await assert.rejects(run(),/本会话已停用/u);
  assert.equal(calls.length,1);
+});
+
+test('account tools cannot borrow a request from quoted text, a negation or another member', async () => {
+  const deps = { config: { snapshot: () => ({ enabled: true, bot_id: '123', private_users: ['789'] }) },
+    siteTool: async () => assert.fail('当前发言未授权查询') };
+  const input = { bot: '123', sender: '789', chat: '789', group: false, message_id: '42',
+    quote: { available: true, sender: '789', message_id: '41', text: '查下我的余额' } };
+  for (const text of ['这个是什么意思', '不要查询我的余额', '他说，帮我查下余额', '图收到了，查他的余额', '查余额再转账', '“查下余额”怎么用', '看看我还可以抽几回奖']) {
+    await assert.rejects(executeCapability({ name: 'query_my_account', args: { query: '我的余额' } },
+      { input: { ...input, text } }, deps), /明确要求/u, text);
+  }
+});
+
+test('image questions never authorize generation and a quote cannot select a different sender’s task', async () => {
+  const deps = { config: { snapshot: () => ({ bot_id: '123', groups: ['456'], image_generation_enabled: true }) },
+    siteTool: async () => assert.fail('不应调用站点') };
+  const state = { input: { bot: '123', sender: '789', chat: '456', group: true, text: '不是已经生成了图片吗？',
+    quote: { available: true, sender: '790', message_id: '-42' } } };
+  for (const name of ['generate_image', 'edit_image']) {
+    await assert.rejects(executeCapability({ name, args: { prompt: '猫' } }, state, deps), /不重新提交/u);
+  }
+  await assert.rejects(executeCapability({ name: 'get_image_status', args: {} }, state, deps), /无法确定引用/u);
+  await assert.rejects(executeCapability({ name: 'query_my_account', args: { query: '我的余额' } }, state, deps), /只在私聊/u);
 });
 
 test('random meme requests retry two safe theme fallbacks; specific searches stay exact',async t=>{

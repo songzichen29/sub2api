@@ -199,6 +199,40 @@ class ChatRepairTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(bridge.call.await_args.args,
                                  ('/delivery/finish', {'id': 'turn', 'status': 'sent', 'message_ids': ['-100']}))
 
+    async def test_delivery_errors_distinguish_request_send_and_receipt_reporting(self):
+        for failure, stage, confirmed in (('/turn', 'turn', 0), ('/delivery/claim', 'claim', 0),
+                                          ('qq_send', 'qq_send', 0), ('qq_receipt', 'qq_receipt', 0),
+                                          ('/delivery/receipt', 'receipt', 1), ('/delivery/finish', 'finish', 1)):
+            with self.subTest(failure=failure):
+                bridge, event = self.fixture('你好', private=True)
+                log = Mock()
+
+                async def call(path, body):
+                    if path == failure:
+                        raise RuntimeError('sensitive upstream details')
+                    if path == '/turn':
+                        return {'id': 'turn', 'text': '回答正文'}
+                    return {'claimed': True, 'ok': True}
+
+                bridge.call.side_effect = call
+                if failure == 'qq_send':
+                    event.bot.api.call_action.side_effect = RuntimeError('private content')
+                if failure == 'qq_receipt':
+                    event.bot.api.call_action.return_value = {}
+                with patch.dict(Bridge.on_message.__globals__, {'logger': log, 'MessageChain': lambda: types.SimpleNamespace(message=lambda text: text)}):
+                    await bridge.on_message(event)
+                self.assertEqual(log.warning.call_args.args[1:], (stage, confirmed, 'RuntimeError'))
+                self.assertLessEqual(event.bot.api.call_action.await_count, 1)
+                if confirmed:
+                    event.send.assert_not_awaited()
+                    self.assertEqual(bridge.call.await_args.args, ('/delivery/finish', {'id': 'turn', 'status': 'sent', 'message_ids': ['-100']}))
+                    continue
+                event.send.assert_awaited_once()
+                self.assertNotIn('sensitive', event.send.await_args.args[0])
+                if stage.startswith('qq_'):
+                    self.assertIn('发送结果暂时无法确认', event.send.await_args.args[0])
+                    self.assertEqual(bridge.call.await_args.args[1]['status'], 'unconfirmed')
+
     async def test_partial_send_and_cancellation_keep_confirmed_packet_receipts(self):
         for cancel in (False, True):
             bridge, event = self.fixture('小碗请回答')

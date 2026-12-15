@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { routeEvent, scopeKey, authorized } from '../src/policy.mjs';
+import { routeEvent, scopeKey, authorized, isImageStatusQuestion } from '../src/policy.mjs';
 const c = { bot_id: '123', groups: ['456'], private_users: ['789'], business_commands: ['签到', '余额', '绑定', '转账', '画图', '生图'] };
 const event = text => ({ self_id: 123, post_type: 'message', message_type: 'group', group_id: 456, user_id: 789, message: [{ type: 'text', data: { text } }] });
 test('financial commands have exactly one business destination', () => {
@@ -27,6 +27,27 @@ test('complete personal queries reach the site; keyword discussions stay in chat
   for (const text of ['查下我的余额', '我让你查下我的余额', '帮我查一下余额', '查看我的用量', '我的用量', '我今天用了多少用量', '我还有多少次抽奖', '我还有几次抽奖']) assert.equal(routeEvent(event(text), c), 'business');
   for (const text of ['余额是什么', '余额不足该怎么办', '帮我看一下他的余额', '我没让你查下我的余额', '不要查询我的余额', '“查下我的余额”是什么意思', '查下我的余额再转账', '帮我修改余额', '今天的用量怎么统计']) assert.equal(routeEvent(event(text), c), 'chat', text);
   assert.equal(routeEvent({...event('查下我的余额'), message:[{type:'at',data:{qq:'999'}},...event('查下我的余额').message]},c),'drop');
+});
+test('private account questions can follow a receipt acknowledgement, not arbitrary instructions or quoted text', () => {
+  const privateEvent = text => ({ ...event(text), message_type: 'private' });
+  for (const text of ['我现在有多少次抽奖次数', '我现在的余额是多少？', '已经到我手上了，帮我查下我的抽奖次数', '图收到了，看看我目前的用量']) {
+    assert.equal(routeEvent(privateEvent(text), c), 'business', text);
+  }
+  for (const text of ['不是已经生成了图片吗？', '已经收到了，不要查我的余额', '他说，帮我查下我的抽奖次数', '图收到了，查下他的余额', '收到图片了，查余额再转账']) {
+    assert.equal(routeEvent(privateEvent(text), c), 'chat', text);
+  }
+  const quoted = privateEvent('已经到我手上了，帮我查下我的抽奖次数');
+  quoted.message.unshift({ type: 'reply', data: { id: '42' } });
+  assert.equal(routeEvent(quoted, c), 'chat');
+  assert.equal(routeEvent(event('已经到我手上了，帮我查下我的抽奖次数'), c), 'chat');
+});
+test('image status questions are distinct from new drawings, explanations and receipt acknowledgements', () => {
+  for (const text of ['不是已经生成了图片吗？', '图画好了没', '刚才那张图发出来了吗', '为什么还没收到图片', '我的图呢', '图片好了吗？', '图片生成了？', '怎么还没出图？']) {
+    assert.equal(isImageStatusQuestion(text), true, text);
+  }
+  for (const text of ['发图', '生成图片', '你能生成图片吗？', '你收到图片了吗？', '图片怎么生成？', '图收到了', '收到图片了', '请重新画一张猫', '如何知道图片发了吗？']) {
+    assert.equal(isImageStatusQuestion(text), false, text);
+  }
 });
 test('private users and groups never share a memory scope', () => {
   const a = { bot: '123', sender: '789', chat: '456', message_id: '99', group: true };

@@ -2,6 +2,7 @@ package qqcommunity
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,9 @@ type runtimeToolRequest struct {
 	Query        string                `json:"query,omitempty"`
 	URL          string                `json:"url,omitempty"`
 	SourceImage  *runtimeSourceImage   `json:"source_image,omitempty"`
+
+	JobID           string `json:"job_id,omitempty"`
+	SourceMessageID string `json:"source_message_id,omitempty"`
 
 	AnalysisSession string           `json:"analysis_session,omitempty"`
 	Analysis        *analysisRequest `json:"analysis,omitempty"`
@@ -121,6 +125,48 @@ func (s *Service) enqueueRuntimePrivateImage(ctx context.Context, c Config, e Ev
 		return err
 	}
 	return tx.Commit()
+}
+
+type runtimeImageResult struct {
+	Status  string `json:"status"`
+	Message string `json:"message"`
+}
+
+// 额度不足等提示也可能以 completed 结束。仅当生图成功且 QQ 投递完成时才确认已发送。
+func (s *Service) runtimeImageStatus(ctx context.Context, c Config, in runtimeToolRequest) (runtimeImageResult, error) {
+	var status, execution string
+	err := s.db.QueryRowContext(ctx, `SELECT status,COALESCE(image_decision->>'execution','') FROM qqc_jobs
+ WHERE app_id=$1 AND group_id=$2 AND member_id=$3 AND kind='image' AND (group_id<>'' OR event_type=$4)
+ AND ($5='' OR id=$5) AND ($6='' OR message_id=$6) ORDER BY created_at DESC,id DESC LIMIT 1`,
+		c.AppID, in.GroupID, in.MemberID, runtimePrivateImageCreate, in.JobID, in.SourceMessageID).Scan(&status, &execution)
+	if errors.Is(err, sql.ErrNoRows) {
+		return runtimeImageResult{"not_found", "在当前会话里没查到对应的生图记录，无法确认生成和发送情况。"}, nil
+	}
+	if err != nil {
+		return runtimeImageResult{}, err
+	}
+	switch {
+	case execution == "succeeded" && status == "completed":
+		return runtimeImageResult{"sent", "图片已经生成，QQ 已确认发送成功。"}, nil
+	case execution == "succeeded":
+		return runtimeImageResult{"generated", "图片已经生成，暂时还没有确认 QQ 发送成功的记录。"}, nil
+	case execution == "failed":
+		return runtimeImageResult{"failed", "这次图片生成失败了。"}, nil
+	case status == "queued":
+		return runtimeImageResult{"queued", "生图任务还在排队。"}, nil
+	case status == "running":
+		return runtimeImageResult{"running", "生图任务正在处理，还没有生成结果。"}, nil
+	case status == "completed":
+		return runtimeImageResult{"no_image", "任务已结束，记录里没有生成成功的图片。"}, nil
+	case status == "failed":
+		return runtimeImageResult{"failed", "生图任务执行失败，没有确认出图。"}, nil
+	case status == "expired":
+		return runtimeImageResult{"expired", "生图任务已超时，无法确认是否生成成功。"}, nil
+	case status == "interrupted":
+		return runtimeImageResult{"interrupted", "生图任务中断了，无法确认是否生成成功。"}, nil
+	default:
+		return runtimeImageResult{"unconfirmed", "这次任务没有可确认的出图或发送记录。"}, nil
+	}
 }
 
 func (s *Service) ServeRuntimeTools(w http.ResponseWriter, req *http.Request) {
@@ -221,6 +267,33 @@ func (s *Service) ServeRuntimeTools(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		out = result
+	case "query_my_account":
+		if in.GroupID != "" {
+			fail(403, "本人账户工具只在私聊中开放")
+			return
+		}
+		kind := privateAccountKinds[in.Query]
+		if kind == "" {
+			fail(400, "仅支持查询本人余额、今日用量和抽奖次数")
+			return
+		}
+		e := Event{ID: in.MessageID, MemberID: in.MemberID, Content: "/" + in.Query}
+		e.Author.MemberID = in.MemberID
+		if err = s.enqueueRuntimePrivateQuery(ctx, c, e, kind); err != nil {
+			fail(503, "账户查询提交失败，未取得账户数据")
+			return
+		}
+		out = map[string]string{"status": "queued", "message": "已提交" + in.Query + "查询，站点会单独私聊回复。"}
+	case "get_image_status":
+		if in.SourceMessageID != "" && !runtimeMessageID.MatchString(in.SourceMessageID) {
+			fail(400, "原消息编号无效")
+			return
+		}
+		out, err = s.runtimeImageStatus(ctx, c, in)
+		if err != nil {
+			fail(503, "暂时无法读取原图的任务记录，本次没有重新生成图片")
+			return
+		}
 	case "generate_image", "edit_image":
 		if !c.ImageEnabled || (in.GroupID != "" && c.groupPolicy(in.GroupID).DisableImages) {
 			fail(400, "当前会话未启用生图")

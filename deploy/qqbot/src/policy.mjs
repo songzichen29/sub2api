@@ -30,7 +30,23 @@ const personalQuerySubjects = [
 export function isPersonalQuery(event) {
   if (event.message.some(s => !['text', 'at'].includes(s.type))) return false;
   const text = messageText(event).replace(/[\s。.!！?？～~]+$/u, '');
-  return personalQuerySubjects.some(pattern => pattern.test(text));
+  if (event.message_type !== 'private') return personalQuerySubjects.some(pattern => pattern.test(text));
+  if (event.message.some(s => s.type !== 'text')) return false;
+  // 私聊只接受明确的收图确认前缀，后面的请求仍须完整匹配。
+  const query = text.replace(/^(?:图片?|我)?(?:已经|刚刚?)?(?:收到(?:了图片?|图片?了?|了)?|到我手上了)[，,。！!\s]+/u, '')
+    .replace(/(^|我|本人)(?:现在|目前|当前)的?\s*/gu, '$1');
+  return personalQuerySubjects.some(pattern => pattern.test(query)) || /^\/(?:余额|我的余额|今日用量|用量|抽奖次数)$/u.test(query);
+}
+
+// 仅匹配完整追问；“再画一张”等新请求仍由正常的创作流程处理。
+export function isImageStatusQuestion(text) {
+  const question = text.replace(/[\s。.!！?？～~]+$/u, '');
+  if (/收到/u.test(question)) return /^(?:怎么|为什么)?我?(?:一直|还)?没(?:有)?收到(?:那张)?图片?(?:呢|啊)?$/u.test(question);
+  if (!/(?:吗|呢|没|没有|在哪|在哪里|到哪了)$|没(?:有)?(?:生成|发|画|出)|是不是|有没有/u.test(question) && !/了[？?]$/u.test(text)) return false;
+  const subject = question.replace(/^(?:你|我)?(?:刚才|刚刚|上次|之前)?的?(?:不是说?|是不是|怎么|为什么)?(?:已经|还?没(?:有)?|有没有)?/u, '');
+  return /^(?:我的?|这张|那张|生成的)?(?:图片?|画)(?:呢|在哪(?:里)?|到哪了|(?:怎么|为什么)?(?:已经|还?没(?:有)?|有没有)?(?:生成|画|发|发送|出|好)(?:出来|过去|过来|成功|完|好)?了?(?:吗|呢|没|没有)?)$/u.test(subject) ||
+    /^(?:生成|发|发送)(?:好|完|出来|过来)?了?(?:图片?|那张图)了?(?:吗|呢|没|没有)?$/u.test(subject) ||
+    /^(?:出图|画好)了?(?:吗|呢|没|没有)?$/u.test(subject);
 }
 
 export function routeEvent(event, config) {
@@ -50,7 +66,7 @@ export function routeEvent(event, config) {
     // Binding codes and email addresses never enter the conversational store.
     if (!config.private_users.includes(String(event.user_id)) ||
         /^(?:\/?(?:绑定|确认|解绑|取消)(?:\s|$)|[a-z\d_-]{24}$|[^\s@]+@[^\s@]+\.[^\s@]+$)/iu.test(text) ||
-        isPersonalQuery(event) || /^\/?(?:余额|我的余额|今日用量|用量|抽奖次数)\s*$/u.test(text)) return 'business';
+        isPersonalQuery(event)) return 'business';
     return config.enabled === false || config.chat_disabled ? 'drop' : 'chat';
   }
   if (event.message_type !== 'group' || !config.groups.includes(String(event.group_id))) return 'drop';

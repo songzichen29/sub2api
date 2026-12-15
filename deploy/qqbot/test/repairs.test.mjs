@@ -340,6 +340,60 @@ async function invokeTool({ id, options }, name, args, callId, other = {}) {
 
 const operatorInput = { ...input, chat: '789', group: false, text: '站点已绑定用户中，有多少人出现在其他群？按群排序、合计去重。' };
 
+test('a direct private image follow-up reads the original job without invoking the model or resubmitting', async t => {
+  const calls = [];
+  const f = await fixture(t, () => assert.fail('状态追问不调用聊天模型'), { siteTool: async body => {
+    calls.push(body);
+    if (body.message_id === '3') throw new Error('site_offline');
+    return { status: 'sent', message: '图片已经生成，QQ 已确认发送成功。' };
+  } });
+  const request = { ...operatorInput, text: '不是已经生成了图片吗？' };
+  const first = await f.post('/turn', request);
+  assert.equal(first.text, '图片已经生成，QQ 已确认发送成功。');
+  assert.equal((await f.post('/turn', request)).duplicate, true);
+  assert.deepEqual(calls, [{ tool: 'get_image_status', group_id: '', member_id: '789', message_id: '1' }]);
+  assert.equal((await f.post('/delivery/claim', { id: first.id })).claimed, true);
+  await f.post('/delivery/finish', { id: first.id, status: 'sent', message_ids: ['-200'] });
+  assert.equal((await f.post('/delivery/claim', { id: first.id })).claimed, false);
+  await f.post('/turn', { ...request, message_id: '2', text: '刚才那张图发出来了吗？', quote: { available: true, sender: '789', message_id: '-98' } });
+  assert.equal(calls[1].source_message_id, '-98');
+  const failed = await f.post('/turn', { ...request, message_id: '3', text: '为什么还没收到图片' });
+  assert.equal(failed.error, 'image_status_unavailable');
+  assert.match(failed.message, /没有重新提交/u);
+  assert.equal(f.calls.length, 0);
+  assert.ok(calls.every(call => call.tool === 'get_image_status'));
+});
+
+test('private site tools use the current actor and report evidence instead of a contradictory model answer', async t => {
+  const site = [];
+  const f = await fixture(t, async worker => {
+    assert.ok(worker.context.available_tools.includes('query_my_account'));
+    const forged = { group_id: '456', member_id: '790', message_id: 'other' };
+    const result = await invokeTool(worker, 'query_my_account', { query: '抽奖次数', ...forged }, 'account');
+    assert.deepEqual(await invokeTool(worker, 'query_my_account', { query: '抽奖次数' }, 'account'), result);
+    const status = await invokeTool(worker, 'get_image_status', { job_id: 'job-1', ...forged }, 'check');
+    assert.equal(status.status, 'generated');
+    for (const name of ['generate_image', 'edit_image']) {
+      assert.match((await invokeTool(worker, name, { prompt: '猫' }, name)).error, /不重新提交/u);
+    }
+    return { finalResponse: '图片没有生成，账户也查不了，再提交一次吧。' };
+  }, { siteTool: async body => {
+    site.push(body);
+    if (body.tool === 'query_my_account') return { status: 'queued', message: '已提交抽奖次数查询，站点会单独私聊回复。' };
+    return { status: 'generated', message: '图片已经生成，暂时还没有确认 QQ 发送成功的记录。' };
+  } });
+  const request = { ...operatorInput, text: '确认下上一幅画的进度，顺便看我还可以抽几回奖' };
+  const result = await f.post('/turn', request);
+  assert.match(result.text, /站点会单独私聊回复/u);
+  assert.match(result.text, /图片已经生成/u);
+  assert.doesNotMatch(result.text, /查不了|再提交一次/u);
+  assert.equal((await f.post('/turn', request)).text, result.text);
+  assert.deepEqual(site, [
+    { tool: 'query_my_account', query: '抽奖次数', member_id: '789', group_id: '', message_id: '1' },
+    { tool: 'get_image_status', job_id: 'job-1', member_id: '789', group_id: '', message_id: '1' }
+  ]);
+});
+
 test('private analysis binds the actor and session, deduplicates calls and resumes a confirmed cohort only', async t => {
   const site = [];
   const plan = { steps: [{ op: 'site_bound', as: 'site' }], compare_all: true };

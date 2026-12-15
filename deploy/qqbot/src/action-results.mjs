@@ -1,4 +1,5 @@
 import { publicErrors } from './chat-policy.mjs';
+import { siteQueryTools } from './tool-definitions.mjs';
 import { sensitiveText } from './memory.mjs';
 import { voiceCatalog } from './voice.mjs';
 
@@ -24,6 +25,7 @@ export function actionFailure(error, secrets) {
 }
 
 export function actionQueryDetails(name, result) {
+  if (siteQueryTools.includes(name)) return { message: result.message };
   if (name === 'list_voices') return { voices: result.voices.map(voice => voice.name) };
   if (name === 'list_reply_groups') return { groups: result.groups.map(group => ({ group_id: group.group_id, label: sensitiveText(group.label || '') ? '[敏感备注已隐藏]' : group.label || '' })) };
   const rule = value => ({ mode: value.mode, voice: value.voice, custom_prompt: Object.hasOwn(value, 'prompt') });
@@ -37,7 +39,7 @@ export function actionQueryDetails(name, result) {
 export function actionReport(store, parent) {
   const dispatches = store.groupDispatches(parent);
   const actions = store.actions(parent);
-  if (!dispatches.length && !actions.some(action => ['send_group_message', 'update_reply_settings'].includes(action.name))) return;
+  if (!dispatches.length && !actions.some(action => siteQueryTools.includes(action.name) || ['send_group_message', 'update_reply_settings'].includes(action.name))) return;
   const lines = dispatches.map(row => {
     const receipts = store.receipts(row.id);
     const mode = row.mode === 'voice' ? `语音（${row.voice}）` : '文字';
@@ -49,6 +51,11 @@ export function actionReport(store, parent) {
     return `群 ${row.scope.split(':')[2]}：${state}${receipts.length ? '；QQ 消息 ID：' + receipts.join('、') : '；没有已确认回执'}${row.status === 'failed' && reason ? '；' + reason : ''}。`;
   });
   for (const action of actions) {
+    if (siteQueryTools.includes(action.name)) {
+      const name = action.name === 'query_my_account' ? '账户查询' : '图片状态查询';
+      lines.push(action.status === 'read' ? action.details.message : `${name}未能确认${action.reason ? '：' + action.reason : '。'}`);
+      continue;
+    }
     if (!['send_group_message', 'update_reply_settings'].includes(action.name)) continue;
     if (action.name === 'send_group_message') {
       if (dispatches.some(row => row.scope.split(':')[2] === action.details.group_id)) continue;

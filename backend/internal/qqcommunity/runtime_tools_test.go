@@ -47,6 +47,85 @@ func TestRuntimeToolsRejectWrongAuthScopeDisabledAndUnexpectedArguments(t *testi
 	}
 }
 
+func TestRuntimeAccountToolQueuesOnlyPrivateQueriesForVerifiedSender(t *testing.T) {
+	s, mock, _, _ := observationFixture(t)
+	s.encryptor = previewEncryptor{}
+	c := replyTestConfig()
+	for _, tc := range []struct {
+		member, group, query, kind string
+		code                       int
+	}{
+		{"789", "456", "抽奖次数", "", 403}, {"999", "", "我的余额", "", 400},
+		{"789", "", "抽奖", "", 400}, {"789", "", "转账 999 1", "", 400},
+		{"789", "", "抽奖次数", "lottery_chances", 200}, {"789", "", "我的余额", "account_balance", 200},
+		{"789", "", "今日用量", "today_usage", 200},
+	} {
+		expectObservationConfig(mock, c)
+		if tc.code == 200 {
+			e := Event{ID: "-42", MemberID: "789", Content: "/" + tc.query}
+			e.Author.MemberID = "789"
+			raw, err := json.Marshal(e)
+			require.NoError(t, err)
+			mock.ExpectBegin()
+			mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectQuery("SELECT COUNT").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+			mock.ExpectExec("INSERT INTO qqc_jobs.*ON CONFLICT.*DO NOTHING").WithArgs(sqlmock.AnyArg(), c.AppID, runtimePrivateQueryCreate+":789:-42:"+tc.kind, runtimePrivateQueryCreate, "789", "-42", string(raw)).WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectCommit()
+		}
+		body, err := json.Marshal(runtimeToolRequest{Tool: "query_my_account", GroupID: tc.group, MemberID: tc.member, MessageID: "-42", Query: tc.query})
+		require.NoError(t, err)
+		w := analysisHTTPRequest(s, c, string(body))
+		require.Equal(t, tc.code, w.Code, w.Body.String())
+		if tc.code == 200 {
+			require.JSONEq(t, `{"status":"queued","message":"已提交`+tc.query+`查询，站点会单独私聊回复。"}`, w.Body.String())
+		}
+	}
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRuntimeImageStatusUsesScopedGenerationAndDeliveryEvidence(t *testing.T) {
+	s, mock, _, _ := observationFixture(t)
+	s.encryptor = previewEncryptor{}
+	c := replyTestConfig()
+	for _, tc := range []struct{ job, execution, want, text string }{
+		{"completed", "succeeded", "sent", "QQ 已确认发送成功"},
+		{"completed", "", "no_image", "没有生成成功"},
+		{"delivery_failed", "succeeded", "generated", "图片已经生成"},
+		{"expired", "succeeded", "generated", "没有确认"},
+		{"running", "succeeded", "generated", "没有确认"},
+		{"failed", "failed", "failed", "生成失败"}, {"failed", "", "failed", "任务执行失败"},
+		{"running", "started", "running", "正在处理"}, {"queued", "", "queued", "排队"},
+		{"interrupted", "started", "interrupted", "中断"}, {"expired", "", "expired", "超时"},
+		{"", "", "not_found", "没查到"},
+	} {
+		expectObservationConfig(mock, c)
+		rows := sqlmock.NewRows([]string{"status", "execution"})
+		if tc.job != "" {
+			rows.AddRow(tc.job, tc.execution)
+		}
+		mock.ExpectQuery(`SELECT status,COALESCE\(image_decision->>'execution',''\) FROM qqc_jobs WHERE app_id=\$1 AND group_id=\$2 AND member_id=\$3 AND kind='image' AND \(group_id<>'' OR event_type=\$4\).*id=\$5.*message_id=\$6.*ORDER BY created_at DESC,id DESC LIMIT 1`).
+			WithArgs(c.AppID, "", "789", runtimePrivateImageCreate, "", "").WillReturnRows(rows)
+		w := analysisHTTPRequest(s, c, `{"tool":"get_image_status","member_id":"789","message_id":"42"}`)
+		require.Equal(t, 200, w.Code, w.Body.String())
+		var result runtimeImageResult
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+		require.Equal(t, tc.want, result.Status, tc.job)
+		require.Contains(t, result.Message, tc.text)
+		require.NotContains(t, result.Message, "已读")
+	}
+	expectObservationConfig(mock, c)
+	mock.ExpectQuery(`SELECT status,COALESCE`).WithArgs(c.AppID, "456", "789", runtimePrivateImageCreate, "job-1", "").WillReturnError(context.DeadlineExceeded)
+	w := analysisHTTPRequest(s, c, `{"tool":"get_image_status","group_id":"456","member_id":"789","message_id":"42","job_id":"job-1"}`)
+	require.Equal(t, 503, w.Code)
+	require.NotContains(t, w.Body.String(), context.DeadlineExceeded.Error())
+	s.db.mysql = true
+	mock.ExpectQuery(`SELECT status,COALESCE\(image_decision->>'\$.execution',''\)`).WithArgs(c.AppID, "", "789", runtimePrivateImageCreate, "", "", "-99", "-99").WillReturnRows(sqlmock.NewRows([]string{"status", "execution"}).AddRow("completed", "succeeded"))
+	result, err := s.runtimeImageStatus(context.Background(), c, runtimeToolRequest{MemberID: "789", SourceMessageID: "-99"})
+	require.NoError(t, err)
+	require.Equal(t, "sent", result.Status)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestRuntimeMemeToolUsesNewSwitchAndPreservesImageBytes(t *testing.T) {
 	s, mock, c, _ := observationFixture(t)
 	s.encryptor = previewEncryptor{}

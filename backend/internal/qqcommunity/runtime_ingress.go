@@ -83,25 +83,26 @@ func (s *Service) ServeRuntimeIngress(w http.ResponseWriter, req *http.Request) 
 
 var privateBindingMessage = regexp.MustCompile(`(?i)^(?:/?(?:绑定|确认|解绑|取消)(?:\s|$)|[a-z\d_-]{24}$|[^\s@]+@[^\s@]+\.[^\s@]+$)`)
 
+// 只剥离明确的收图确认，不按任意逗号截取指令。与分流器 policy.mjs 保持一致。
+var privateImageAcknowledgement = regexp.MustCompile(`^(?:图片?|我)?(?:已经|刚刚?)?(?:收到(?:了图片?|图片?了?|了)?|到我手上了)[，,。！!\s]+`)
+var privateQueryTime = regexp.MustCompile(`(^|我|本人)(?:现在|目前|当前)的?\s*`)
+
 func privateAccountCommand(in obEvent) string {
 	for _, segment := range in.Message {
 		if segment.Type != "text" {
 			return ""
 		}
 	}
-	text := oneBotMessageEvent(in).Content
+	text := privateImageAcknowledgement.ReplaceAllString(oneBotMessageEvent(in).Content, "")
+	text = strings.TrimRight(privateQueryTime.ReplaceAllString(text, "$1"), " 。.!！?？～~")
 	cmd, arg := command(text)
 	if cmd == "" {
 		cmd = naturalAccountCommand(text)
 	}
-	if arg != "" {
+	if arg != "" || privateAccountKinds[cmd] == "" {
 		return ""
 	}
-	switch cmd {
-	case "我的余额", "今日用量", "抽奖次数":
-		return cmd
-	}
-	return ""
+	return cmd
 }
 
 // 与 OneBot 业务入口共用转换，附件和引用不得被误认为相同的纯文本刷屏。

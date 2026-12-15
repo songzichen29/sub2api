@@ -1,9 +1,16 @@
-import { boundedText } from './policy.mjs';
+import { boundedText, isImageStatusQuestion } from './policy.mjs';
 import { sensitiveText } from './memory.mjs';
 import { chatAllowed } from './chat-policy.mjs';
 import { analysisTools, canAnalyze } from './tool-definitions.mjs';
 import { replyVoice, voiceReplyForbidden, voiceCatalog } from './voice.mjs';
 import { effectiveReplySettings } from './reply-settings.mjs';
+
+// 只用当前发言核对查询项目，不能从历史、引用或工具参数补出授权。
+const accountTopics = new Map([
+  ['我的余额', /余额|剩余额度|(?:还剩|还有|剩下)多少钱/u],
+  ['今日用量', /用量|使用量|(?:今天|今日).*(?:用了|使用|消耗|花费|消费|花了)/u],
+  ['抽奖次数', /抽奖|抽(?:了|过|几|多少|中)|(?:可以|能)抽|中奖/u]
+]);
 
 export function validateImages(images=[]) {
   if (!Array.isArray(images) || images.length>4) throw new Error('invalid_image');
@@ -44,6 +51,22 @@ export async function executeCapability({name,args}, context, {config,store,site
     return { status: 'selected', mode: args.mode, notice: '仅设置本条回答方式，尚未生成或发送语音；请继续输出实际答案。' };
   }
   const call=(body,options={})=>siteTool({...body,group_id:input.group?input.chat:'',member_id:input.sender,message_id:input.message_id},{signal:context.signal,...options});
+  if (name === 'query_my_account') {
+    if (input.group) throw new Error('本人账户工具只在私聊中开放');
+    if (!accountTopics.get(args.query)?.test(input.text) ||
+        /不要|不用|别查|无需|没让你|不是让你|他人|别人|[他她]的|[他她]说|转账|举例|例如|是什么意思|怎么用|[“”「」"]/u.test(input.text)) {
+      throw new Error('本条消息没有明确要求查询自己的这项账户信息');
+    }
+    return call({ tool: name, query: args.query });
+  }
+  if (name === 'get_image_status') {
+    context.imageStatusRequested = true;
+    if (input.quote?.available && input.quote.sender === input.sender) {
+      return call({ tool: name, source_message_id: input.quote.message_id });
+    }
+    if (input.quote && !args.job_id) throw new Error('无法确定引用对应的任务，请引用你发出的生图请求。');
+    return call({ tool: name, ...(args.job_id ? { job_id: args.job_id } : {}) });
+  }
   if (analysisTools.includes(name)) {
     if (!canAnalyze(c, input)) throw new Error('只有获授权的负责人可以在本人私聊中查询');
     const result = await call({ tool: name, analysis_session: context.session, version: context.analysisScope,
@@ -83,6 +106,7 @@ export async function executeCapability({name,args}, context, {config,store,site
     return image;
   };
   if(name==='generate_image' || name==='edit_image') {
+    if (context.imageStatusRequested || isImageStatusQuestion(input.text)) throw new Error('本轮只查询原图状态，不重新提交生图或改图任务');
     if(!c.image_generation_enabled || (input.group && c.group_policies?.some(p=>p.group_id===input.chat && p.disable_images))) throw Object.assign(new Error('当前会话的生图功能已关闭'), {code:'image_generation_disabled'});
     if(input.ambient && !/(画|绘|生成|创作|制作|编辑|修改|换|改).{0,25}(图|画|猫|狗|水世界|照片|背景|颜色)|画(?:一|个|张|只)|修图|改图|(?:给我|帮我|来|要)(?:一|两|几)?张[\s\S]*(?:图|画|照片)/u.test(input.text)) throw Object.assign(new Error('当前消息未识别出画图或改图请求，任务未提交；这不是生图权限关闭'), {code:'image_intent_unrecognized'});
     if(context.generated) throw Object.assign(new Error('本条消息已有生图请求，不重复提交'), {code:'image_already_requested'});
