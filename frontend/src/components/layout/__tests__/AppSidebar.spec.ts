@@ -2,7 +2,14 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { describe, expect, it } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { nextTick } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { i18n, loadLocaleMessages } from '@/i18n'
+import { useAdminSettingsStore, useAppStore, useAuthStore } from '@/stores'
+import AppSidebar from '../AppSidebar.vue'
 
 const componentPath = resolve(dirname(fileURLToPath(import.meta.url)), '../AppSidebar.vue')
 const componentSource = readFileSync(componentPath, 'utf8')
@@ -42,12 +49,107 @@ describe('AppSidebar scroll position persistence', () => {
   })
 })
 
-describe('AppSidebar collapsible groups', () => {
-  it('lets the user collapse a group even while a child route is active', () => {
-    // The expand state must come from the user's override first, falling back
-    // to the active-route heuristic only when the user has not clicked yet.
-    expect(componentSource).toContain('const groupExpandOverrides = ref<Map<string, boolean>>(new Map())')
-    expect(componentSource).not.toContain('expandedGroups.value.has(item.path) || isGroupActive(item)')
+enableAutoUnmount(afterEach)
+
+async function renderSidebar(path: string, simple = false) {
+  const pinia = createPinia()
+  const auth = useAuthStore(pinia)
+  auth.$patch({ user: { role: path.startsWith('/admin/') ? 'admin' : 'user' } })
+  if (simple) Object.defineProperty(auth, 'isSimpleMode', { value: true })
+  const admin = useAdminSettingsStore(pinia)
+  admin.$patch({ loaded: true, paymentEnabled: true })
+  const app = useAppStore(pinia)
+  app.$patch({ cachedPublicSettings: { payment_enabled: true } })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }]
+  })
+  await router.push(path)
+  const wrapper = mount(AppSidebar, {
+    global: { plugins: [pinia, router, i18n], stubs: { VersionBadge: true } }
+  })
+  return { nav: wrapper.get('.sidebar-nav'), app, admin }
+}
+
+describe('AppSidebar sections', () => {
+  beforeAll(async () => {
+    await loadLocaleMessages('zh')
+    i18n.global.locale.value = 'zh'
+  })
+
+  it('shows user links directly beneath their headings and omits empty sections', async () => {
+    const { nav, app } = await renderSidebar('/keys')
+    expect(nav.findAll('h3').map(title => title.text())).toEqual([
+      '接入服务', '用量分析', '费用中心', '活动福利', '个人中心'
+    ])
+    expect(nav.get('[aria-label="接入服务"] > a[href="/keys"]').classes()).toContain('sidebar-link-active')
+    expect(nav.find('button').exists()).toBe(false)
+    expect(nav.find('a[href="/settings/mcp"]').exists()).toBe(false)
+    app.$patch({ cachedPublicSettings: { mcp_enabled: true, payment_enabled: false } })
+    await nextTick()
+    expect(nav.find('a[href="/settings/mcp"]').exists()).toBe(true)
+    expect(nav.find('a[href="/orders"]').exists()).toBe(false)
+    expect(nav.find('a[href="/invoices"]').exists()).toBe(true)
+  })
+
+  it('orders user shortcuts in More Services without duplicating built-in docs or exposing admin links', async () => {
+    const { nav, app } = await renderSidebar('/keys')
+    app.$patch({
+      cachedPublicSettings: {
+        custom_menu_items: [
+          { id: 'docs', label: '文档', visibility: 'user', url: '/docs/', sort_order: 2, icon_svg: '<svg/>' },
+          { id: 'admin', label: '内部', visibility: 'admin', url: '/internal', sort_order: 0, icon_svg: '<svg/>' },
+          { id: 'help', label: '帮助', visibility: 'user', url: '/help', sort_order: 1, icon_svg: '<svg/>' }
+        ]
+      }
+    })
+    await nextTick()
+    expect(nav.findAll('[aria-label="更多服务"] > a').map(link => link.text())).toEqual(['帮助', '文档'])
+    expect(nav.find('a[href="/docs"], a[href="/custom/admin"]').exists()).toBe(false)
+  })
+
+  it('shows all QQ links and highlights only the active finance entry', async () => {
+    const { nav, admin } = await renderSidebar('/admin/orders/invoices')
+    expect(nav.find('button').exists()).toBe(false)
+    expect(nav.findAll('[aria-label="QQ 群机器人"] > a')).toHaveLength(6)
+    expect(nav.findAll('.sidebar-link-active').map(link => link.attributes('href'))).toEqual(['/admin/orders/invoices'])
+    expect(nav.find('[aria-label="财务管理"] > a[href="/admin/orders"]').exists()).toBe(true)
+    expect(nav.find('[aria-label="接入服务"] > a[href="/keys"]').exists()).toBe(true)
+    admin.paymentEnabled = false
+    await nextTick()
+    expect(nav.find('a[href="/admin/orders"]').exists()).toBe(false)
+    expect(nav.find('a[href="/admin/orders/coupons"]').exists()).toBe(false)
+    expect(nav.find('a[href="/admin/orders/invoices"]').exists()).toBe(true)
+  })
+
+  it('keeps admin keys and gated MCP in System without duplicate personal links in simple mode', async () => {
+    const { nav, app } = await renderSidebar('/admin/settings', true)
+    expect(nav.find('h2').exists()).toBe(false)
+    expect(nav.find('a[href="/admin/orders"]').exists()).toBe(false)
+    expect(nav.find('a[href="/admin/orders/invoices"]').exists()).toBe(true)
+    expect(nav.find('[aria-label="系统管理"] > a[href="/keys"]').exists()).toBe(true)
+    expect(nav.find('a[href="/settings/mcp"]').exists()).toBe(false)
+    app.$patch({ cachedPublicSettings: { mcp_enabled: true } })
+    await nextTick()
+    expect(nav.findAll('[aria-label="系统管理"] > a[href="/settings/mcp"]')).toHaveLength(1)
+  })
+
+  it('hides the empty billing section when invoices are disabled in simple mode', async () => {
+    const { nav, app } = await renderSidebar('/profile', true)
+    expect(nav.find('[aria-label="费用中心"] > a[href="/invoices"]').exists()).toBe(true)
+    app.$patch({ cachedPublicSettings: { user_invoice_enabled: false } })
+    await nextTick()
+    expect(nav.findAll('h3').map(title => title.text())).toEqual(['接入服务', '个人中心'])
+  })
+
+  it('keeps both audit pages together and gates them with risk control', async () => {
+    const { nav, app } = await renderSidebar('/admin/usage')
+    const audit = nav.get('[aria-label="日志与审计"]')
+    const gated = 'a[href="/admin/risk-control"], a[href="/admin/prompt-audit"]'
+    expect(nav.findAll(gated)).toHaveLength(0)
+    app.$patch({ cachedPublicSettings: { risk_control_enabled: true } })
+    await nextTick()
+    expect(audit.findAll(gated)).toHaveLength(2)
   })
 })
 
@@ -75,23 +177,6 @@ describe('AppSidebar payment coupons navigation', () => {
   })
 })
 
-describe('AppSidebar invoice navigation', () => {
-  it('gates user invoices independently of payment and keeps admin invoice management visible', () => {
-    expect(componentSource).toContain('const flagUserInvoice = makeSidebarFlag(FeatureFlags.userInvoice)')
-    expect(componentSource).toContain("{ path: '/invoices', label: t('nav.myInvoices'), icon: OrderListIcon, featureFlag: flagUserInvoice }")
-    expect(componentSource).toContain("{ path: '/admin/orders/invoices', label: t('nav.invoiceManagement'), icon: OrderListIcon }")
-    expect(componentSource).not.toContain("{ path: '/invoices', label: t('nav.myInvoices'), icon: OrderListIcon, hideInSimpleMode: true")
-    expect(componentSource).not.toContain("{ path: '/invoices', label: t('nav.myInvoices'), icon: OrderListIcon, featureFlag: flagPayment")
-
-    const orderGroupStart = componentSource.indexOf("path: '/admin/orders',\n      label: t('nav.orderManagement')")
-    const orderGroupEnd = componentSource.indexOf("\n    },\n    { path: '/admin/orders/invoices'", orderGroupStart)
-    expect(orderGroupStart).toBeGreaterThan(-1)
-    expect(orderGroupEnd).toBeGreaterThan(orderGroupStart)
-    expect(componentSource.slice(orderGroupStart, orderGroupEnd)).toContain("featureFlag: flagAdminPayment")
-    expect(componentSource.slice(orderGroupStart, orderGroupEnd)).not.toContain("path: '/admin/orders/invoices'")
-  })
-})
-
 describe('AppSidebar subscription feature flag', () => {
   it('gates the My Subscriptions entry behind the subscription public-settings flag', () => {
     expect(componentSource).toContain('const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)')
@@ -115,7 +200,6 @@ describe('AppSidebar MCP entry', () => {
     expect(componentSource).toContain("render: () => h(Icon, { name: 'mcp' })")
     expect(componentSource).toContain('const flagMCP = makeSidebarFlag(FeatureFlags.mcp)')
     expect(componentSource).toMatch(/path: '\/settings\/mcp'[^\n]*icon: MCPIcon, featureFlag: flagMCP/)
-    expect(componentSource).toMatch(/if \(flagMCP\(\)\) filtered\.push\(\{ path: '\/settings\/mcp'[^\n]*icon: MCPIcon/)
     expect(componentSource).not.toMatch(/path: '\/settings\/mcp'[^\n]*PluginIcon/)
   })
 })

@@ -1,12 +1,12 @@
 <template>
   <div class="card">
-    <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-      <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('dashboard.quickActions') }}</h2>
+    <div class="card-header">
+      <h2 class="text-base font-semibold text-gray-900 dark:text-white">{{ t('dashboard.quickActions') }}</h2>
     </div>
     <div class="divide-y divide-gray-100 px-4 dark:divide-dark-700">
-      <button @click="router.push('/keys')" class="group flex w-full items-center gap-3 rounded-md px-2 py-4 text-left transition-colors duration-150 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 dark:hover:bg-dark-700">
-        <div class="flex h-8 w-8 flex-shrink-0 items-center justify-center">
-          <Icon name="key" size="lg" class="text-primary-600 dark:text-primary-400" />
+      <button @click="router.push('/keys')" class="group flex w-full items-center gap-3 rounded-xl px-2 py-3.5 text-left transition-colors duration-150 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 dark:hover:bg-dark-700">
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-50 dark:bg-transparent">
+          <Icon name="key" size="md" class="text-primary-600 dark:text-primary-400" />
         </div>
         <div class="min-w-0 flex-1">
           <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('dashboard.createApiKey') }}</p>
@@ -18,9 +18,9 @@
         />
       </button>
 
-      <button @click="router.push('/usage')" class="group flex w-full items-center gap-3 rounded-md px-2 py-4 text-left transition-colors duration-150 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 dark:hover:bg-dark-700">
-        <div class="flex h-8 w-8 flex-shrink-0 items-center justify-center">
-          <Icon name="chart" size="lg" class="text-emerald-600 dark:text-emerald-400" />
+      <button @click="router.push('/usage')" class="group flex w-full items-center gap-3 rounded-xl px-2 py-3.5 text-left transition-colors duration-150 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 dark:hover:bg-dark-700">
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-50 dark:bg-transparent">
+          <Icon name="chart" size="md" class="text-primary-600 dark:text-emerald-400" />
         </div>
         <div class="min-w-0 flex-1">
           <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('dashboard.viewUsage') }}</p>
@@ -32,9 +32,9 @@
         />
       </button>
 
-      <button v-if="canUseBatchImage" @click="router.push('/batch-image')" class="group flex w-full items-center gap-3 rounded-md px-2 py-4 text-left transition-colors duration-150 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 dark:hover:bg-dark-700">
-        <div class="flex h-8 w-8 flex-shrink-0 items-center justify-center">
-          <Icon name="sparkles" size="lg" class="text-sky-600 dark:text-sky-400" />
+      <button v-if="canUseBatchImage" @click="router.push('/batch-image')" class="group flex w-full items-center gap-3 rounded-xl px-2 py-3.5 text-left transition-colors duration-150 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 dark:hover:bg-dark-700">
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-50 dark:bg-transparent">
+          <Icon name="sparkles" size="md" class="text-primary-600 dark:text-sky-400" />
         </div>
         <div class="min-w-0 flex-1">
           <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('dashboard.batchImageAgent') }}</p>
@@ -47,9 +47,9 @@
         />
       </button>
 
-      <button @click="router.push('/redeem')" class="group flex w-full items-center gap-3 rounded-md px-2 py-4 text-left transition-colors duration-150 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 dark:hover:bg-dark-700">
-        <div class="flex h-8 w-8 flex-shrink-0 items-center justify-center">
-          <Icon name="gift" size="lg" class="text-amber-600 dark:text-amber-400" />
+      <button @click="router.push('/redeem')" class="group flex w-full items-center gap-3 rounded-xl px-2 py-3.5 text-left transition-colors duration-150 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 dark:hover:bg-dark-700">
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-50 dark:bg-transparent">
+          <Icon name="gift" size="md" class="text-primary-600 dark:text-amber-400" />
         </div>
         <div class="min-w-0 flex-1">
           <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('dashboard.redeemCode') }}</p>

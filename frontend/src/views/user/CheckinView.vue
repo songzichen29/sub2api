@@ -193,7 +193,7 @@ onBeforeUnmount(() => { stopped = true; version++; clearTimeout(resetTimer); win
 .calendar-current { padding: 0 8px; font-size: 12px; }
 .calendar-controls button:hover:not(:disabled) { background: #e8eee3; }
 .calendar-controls button:disabled { opacity: .4; cursor: default; }
-.calendar-controls button:focus-visible, .checkin-rules summary:focus-visible { outline: 2px solid #0f766e; outline-offset: 3px; }
+.calendar-controls button:focus-visible, .checkin-rules summary:focus-visible { outline: 2px solid rgb(var(--primary-700)); outline-offset: 3px; }
 .calendar-week, .calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
 .calendar-week { margin: 24px 0 12px; color: #738071; font-size: 12px; text-align: center; }
 .calendar-days { list-style: none; padding: 0; margin: 0; }
@@ -213,11 +213,11 @@ onBeforeUnmount(() => { stopped = true; version++; clearTimeout(resetTimer); win
 .checkin-today-heading, .streak-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .checkin-today-heading time { font-size: 12px; color: #6b7280; font-variant-numeric: tabular-nums; }
 .checkin-amount-label { margin-top: 24px; color: #6b7280; font-size: 12px; }
-.checkin-amount { margin-top: 4px; font-size: clamp(24px, 2.6vw, 36px); line-height: 1.35; font-weight: 600; color: #0f766e; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.checkin-amount { margin-top: 4px; font-size: clamp(24px, 2.6vw, 36px); line-height: 1.35; font-weight: 600; color: rgb(var(--primary-700)); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .checkin-page .checkin-claim { width: 100%; min-height: 46px; margin-top: 24px; font-size: 16px; }
 .checkin-feedback { margin-top: 12px; font-size: 12px; color: #6b7280; }
 .checkin-success { color: #21634d; }
-.checkin-ineligible a { margin-left: 8px; color: #0f766e; white-space: nowrap; }
+.checkin-ineligible a { margin-left: 8px; color: rgb(var(--primary-700)); white-space: nowrap; }
 .checkin-streak { margin-top: 24px; padding-top: 20px; border-top: 1px solid #e5e7eb; }
 .streak-heading > span { color: #6b7280; font-size: 12px; }
 .streak-heading strong { color: #34533d; font-size: 28px; font-weight: 600; margin-right: 4px; }
@@ -225,15 +225,15 @@ onBeforeUnmount(() => { stopped = true; version++; clearTimeout(resetTimer); win
 .streak-reward span { color: #805e23; font-weight: 500; overflow-wrap: anywhere; }
 .checkin-streak progress { display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: #e5e7eb; }
 .checkin-streak progress::-webkit-progress-bar { background: #e5e7eb; }
-.checkin-streak progress::-webkit-progress-value { background: #0f766e; }
-.checkin-streak progress::-moz-progress-bar { background: #0f766e; }
+.checkin-streak progress::-webkit-progress-value { background: rgb(var(--primary-700)); }
+.checkin-streak progress::-moz-progress-bar { background: rgb(var(--primary-700)); }
 .streak-next { margin-top: 8px; color: #6b7280; font-size: 12px; }
 .checkin-bonus { margin-top: 12px; padding: 12px; border-radius: 6px; background: #f0f7f3; color: #21634d; font-size: 13px; overflow-wrap: anywhere; }
 .checkin-bonus p + p { margin-top: 4px; }
 .checkin-totals { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; margin-top: 24px; padding-top: 18px; border-top: 1px solid #e5e7eb; font-size: 12px; }
 .checkin-totals dt { color: #6b7280; }
 .checkin-totals dd { margin-top: 4px; font-size: 14px; font-variant-numeric: tabular-nums; }
-.checkin-wheel-link { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; color: #0f766e; font-weight: 500; }
+.checkin-wheel-link { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; color: rgb(var(--primary-700)); font-weight: 500; }
 .checkin-rules { margin-top: 24px; border-top: 1px solid #e5e7eb; }
 .checkin-rules summary { cursor: pointer; padding: 16px 0; }
 .rules-content { display: grid; gap: 8px; padding-bottom: 16px; color: #6b7280; font-size: 13px; }

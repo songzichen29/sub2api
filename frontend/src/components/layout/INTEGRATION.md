@@ -253,16 +253,10 @@ Replace HTML entity icons with your preferred icon library:
 
 ### Sidebar Customization
 
-Modify navigation items in `AppSidebar.vue`:
-
-```typescript
-// Add/remove/modify navigation items
-const userNavItems = [
-  { path: '/dashboard', label: 'Dashboard', icon: '&#128200;' },
-  { path: '/new-page', label: 'New Page', icon: '&#128196;' } // Add new item
-  // ...
-]
-```
+In `AppSidebar.vue`, add links to the appropriate section's `items` in `personalSections()`
+(users and the admin's My Account area) or `adminSections()` (admin tools).
+Section titles are static labels. `navSections` applies feature flags and simple-mode
+visibility, then hides sections with no visible links.
 
 ### Header Customization
 

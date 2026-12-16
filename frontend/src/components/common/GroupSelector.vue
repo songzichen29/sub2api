@@ -4,7 +4,7 @@
       {{ t('admin.users.groups') }}
       <span class="font-normal text-gray-400">{{ t('common.selectedCount', { count: modelValue.length }) }}</span>
     </label>
-    <div class="overflow-hidden rounded-lg border border-gray-200 bg-gray-50 dark:border-dark-600 dark:bg-dark-800">
+    <div class="overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 dark:border-dark-600 dark:bg-dark-800">
       <div
         v-if="isSearchable"
         class="flex items-center gap-2 border-b border-gray-200 px-3 py-2 dark:border-dark-600"
@@ -39,7 +39,7 @@
           <button
             type="button"
             :disabled="filteredGroups.length === 0"
-            class="rounded px-2 py-1 font-medium text-gray-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-dark-700"
+            class="rounded-[10px] px-2 py-1 font-medium text-gray-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-dark-700"
             @click="invertFiltered"
           >
             {{ t('common.invertSelection') }}
@@ -47,7 +47,7 @@
           <button
             type="button"
             :disabled="modelValue.length === 0"
-            class="rounded px-2 py-1 font-medium text-gray-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-dark-700"
+            class="rounded-[10px] px-2 py-1 font-medium text-gray-600 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-dark-700"
             @click="clearSelection"
           >
             {{ t('common.clearSelection') }}
@@ -59,7 +59,7 @@
         <label
           v-for="group in filteredGroups"
           :key="group.id"
-          class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 transition-colors hover:bg-white dark:hover:bg-dark-700"
+          class="flex cursor-pointer items-center gap-2 rounded-[10px] px-2 py-2 transition-colors hover:bg-white dark:hover:bg-dark-700"
 		:title="group.rate_multiplier == null ? group.name : t('admin.groups.rateAndAccounts', { rate: group.rate_multiplier, count: group.account_count || 0 })"
         >
           <input

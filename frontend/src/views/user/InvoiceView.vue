@@ -5,16 +5,16 @@
         <div class="flex items-center gap-1" role="tablist">
           <button
             type="button"
-            class="px-3 py-2 text-sm font-medium"
-            :class="activeTab === 'apply' ? 'border-b-2 border-primary-600 text-primary-700 dark:text-primary-300' : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100'"
+            role="tab"
+            :aria-selected="activeTab === 'apply'"
             @click="activeTab = 'apply'"
           >
             {{ t('invoice.tabs.apply') }}
           </button>
           <button
             type="button"
-            class="px-3 py-2 text-sm font-medium"
-            :class="activeTab === 'history' ? 'border-b-2 border-primary-600 text-primary-700 dark:text-primary-300' : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100'"
+            role="tab"
+            :aria-selected="activeTab === 'history'"
             @click="activeTab = 'history'"
           >
             {{ t('invoice.tabs.history') }}

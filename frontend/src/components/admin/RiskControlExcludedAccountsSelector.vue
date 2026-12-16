@@ -46,7 +46,7 @@
         <div
           v-if="showDropdown && !scopeEmpty"
           data-test="excluded-account-dropdown"
-          class="absolute left-0 right-0 top-full z-20 mt-1 max-h-60 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-500 dark:bg-dark-700"
+          class="menu-surface absolute left-0 right-0 top-full z-20 mt-1 max-h-60 overflow-y-auto dark:border-dark-500 dark:bg-dark-700"
         >
           <div v-if="searching" class="px-3 py-3 text-sm text-gray-500 dark:text-gray-400">
             {{ t('common.loading') }}

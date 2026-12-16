@@ -46,14 +46,8 @@ onUnmounted(() => {
 <style scoped>
 /* 桌面端：Flexbox 布局 */
 .table-page-layout {
-  @apply flex flex-col gap-6;
-  height: calc(100dvh - 64px - 2rem);
-}
-
-@media (min-width: 768px) {
-  .table-page-layout {
-    height: calc(100dvh - 64px - 3rem);
-  }
+  @apply flex flex-col gap-4;
+  height: calc(100dvh - var(--console-bar-height) - 2 * var(--console-gutter) - var(--console-bottom));
 }
 
 .layout-section-fixed {
@@ -66,7 +60,7 @@ onUnmounted(() => {
 
 /* 表格滚动容器 - 增强版表体滚动方案 */
 .table-scroll-container {
-  @apply flex flex-col overflow-hidden h-full bg-white dark:bg-dark-800 rounded-lg border border-gray-200 dark:border-dark-700;
+  @apply flex h-full flex-col overflow-hidden;
 }
 
 .table-scroll-container :deep(.table-wrapper) {

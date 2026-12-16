@@ -148,7 +148,7 @@
                 <!-- 右键展开格式选择菜单 -->
                 <div
                   v-if="copyMenuProxyId === row.id"
-                  class="absolute left-0 top-full z-50 mt-1 w-auto min-w-[180px] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-500 dark:bg-dark-700"
+                  class="menu-surface absolute left-0 top-full z-50 mt-1 w-auto min-w-[180px] dark:border-dark-500 dark:bg-dark-700"
                 >
                   <button
                     v-for="fmt in getCopyFormats(row)"
@@ -384,32 +384,24 @@
       @close="closeCreateModal"
     >
       <!-- Tab Switch -->
-      <div
-        class="mb-6 flex items-center justify-between gap-3 border-b border-gray-200 dark:border-dark-600"
-      >
-        <div class="flex min-w-0 shrink-0">
+      <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div class="tabs min-w-0">
           <button
             type="button"
+            class="tab"
+            :aria-pressed="createMode === 'standard'"
+            :class="{ 'tab-active dark:text-primary-400': createMode === 'standard' }"
             @click="createMode = 'standard'"
-            :class="[
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
-              createMode === 'standard'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
-            ]"
           >
             <Icon name="plus" size="sm" class="mr-1.5 inline" />
             {{ t('admin.proxies.standardAdd') }}
           </button>
           <button
             type="button"
+            class="tab"
+            :aria-pressed="createMode === 'batch'"
+            :class="{ 'tab-active dark:text-primary-400': createMode === 'batch' }"
             @click="createMode = 'batch'"
-            :class="[
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
-              createMode === 'batch'
-                ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
-            ]"
           >
             <svg
               class="mr-1.5 inline h-4 w-4"

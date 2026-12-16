@@ -33,7 +33,7 @@
         <div
           v-if="isOpen"
           ref="dropdownRef"
-          class="select-dropdown-portal dropdown filter-dropdown"
+          class="menu-surface filter-dropdown"
           :class="[instanceId]"
           :style="dropdownStyle"
           role="listbox"
@@ -43,7 +43,7 @@
         >
           <button
             type="button"
-            class="dropdown-item select-option select-option-group flex w-full items-center justify-between border-b border-gray-100 px-4 py-2 text-left text-sm font-semibold text-gray-700 hover:bg-gray-100 dark:border-dark-700 dark:text-gray-300 dark:hover:bg-dark-700"
+            class="dropdown-item w-full justify-between font-semibold"
             @click="clear"
           >
             <span>{{ allLabel }}</span>
@@ -55,8 +55,8 @@
             :key="option.value"
             type="button"
             role="option"
-            class="dropdown-item select-option flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
-            :class="modelValue.includes(option.value) ? 'select-option-selected' : ''"
+            class="dropdown-item select-option w-full justify-between"
+            :class="modelValue.includes(option.value) ? 'select-option-selected bg-primary-50 text-primary-700 dark:bg-primary-900/20 dark:text-primary-300' : ''"
             :aria-selected="modelValue.includes(option.value)"
             @click="toggle(option.value)"
           >
@@ -252,7 +252,7 @@ onBeforeUnmount(() => {
 }
 
 .filter-dropdown {
-  @apply w-max min-w-[200px] max-h-[min(50vh,360px)] overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800;
+  @apply w-max min-w-[200px] max-h-[min(50vh,360px)] overflow-y-auto dark:border-dark-600;
 }
 
 .dropdown-item {

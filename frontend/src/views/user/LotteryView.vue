@@ -262,15 +262,15 @@ onBeforeUnmount(() => { stopped = true; version++; historyVersion++; verificatio
 .lottery-account { padding: 24px; }
 .lottery-chances { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .lottery-chances p { margin-top: 5px; color: #6b7280; font-size: 13px; }
-.lottery-chances-count { display: flex; align-items: baseline; gap: 6px; color: #0f766e; }
+.lottery-chances-count { display: flex; align-items: baseline; gap: 6px; color: rgb(var(--primary-700)); }
 .lottery-chances-count strong { font-size: 48px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; }
 .lottery-chances-count span { font-size: 13px; }
 .lottery-page .lottery-spin { width: 100%; min-height: 46px; margin-top: 20px; font-size: 16px; }
 .lottery-recharge { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-top: 12px; color: #6b7280; font-size: 12px; }
-.lottery-recharge a { flex-shrink: 0; color: #0f766e; font-size: 13px; font-weight: 500; }
+.lottery-recharge a { flex-shrink: 0; color: rgb(var(--primary-700)); font-size: 13px; font-weight: 500; }
 .lottery-prizes { margin-top: 24px; padding-top: 20px; border-top: 1px solid #e5e7eb; }
 .lottery-prizes ul { margin-top: 8px; }
-.lottery-token-bonus { margin-top: 10px; color: #0f766e; font-size: 14px; line-height: 1.6; }
+.lottery-token-bonus { margin-top: 10px; color: rgb(var(--primary-700)); font-size: 14px; line-height: 1.6; }
 .lottery-prizes li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 0; border-bottom: 1px solid #f1f3f1; }
 .lottery-prizes li:last-child { border-bottom: 0; }
 .lottery-prize-name { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }

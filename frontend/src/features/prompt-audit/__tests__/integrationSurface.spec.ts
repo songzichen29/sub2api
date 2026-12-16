@@ -18,18 +18,10 @@ describe('Prompt Audit integration surface', () => {
     expect(route).toContain('requiresRiskControl: true')
   })
 
-  it('keeps the legacy content moderation route and adds both pages under an expand-only security group', () => {
-    const sidebar = read('../../../components/layout/AppSidebar.vue')
-    const group = sidebar.slice(sidebar.indexOf("path: '/admin/security-audit'"), sidebar.indexOf("path: '/admin/redeem'"))
-    expect(group).toContain('expandOnly: true')
-    expect(group).toContain("path: '/admin/risk-control'")
-    expect(group).toContain("path: '/admin/prompt-audit'")
-  })
-
   it('keeps Prompt Audit locale trees symmetric and all operational controls named', () => {
     expect(Object.keys(zh.admin.promptAudit)).toEqual(Object.keys(en.admin.promptAudit))
-    expect(zh.nav.securityAudit).toBeTruthy()
-    expect(en.nav.securityAudit).toBeTruthy()
+    expect(zh.nav.sections.audit).toBeTruthy()
+    expect(en.nav.sections.audit).toBeTruthy()
     const endpoint = read('../components/EndpointPool.vue')
     const events = read('../components/EventWorkspace.vue')
     expect(endpoint).toContain('aria-label')

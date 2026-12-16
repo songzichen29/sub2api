@@ -3,11 +3,11 @@
     <!-- Mini Progress Display -->
     <button
       @click="toggleTooltip"
-      class="flex cursor-pointer items-center gap-2 rounded-xl bg-purple-50 px-3 py-1.5 transition-colors hover:bg-purple-100 dark:bg-purple-900/20 dark:hover:bg-purple-900/30"
+      class="flex cursor-pointer items-center gap-2 rounded-full bg-purple-50 px-1.5 py-1.5 sm:px-3 transition-colors hover:bg-purple-100 dark:bg-purple-900/20 dark:hover:bg-purple-900/30"
       :title="t('subscriptionProgress.viewDetails')"
     >
       <Icon name="creditCard" size="sm" class="text-purple-600 dark:text-purple-400" />
-      <div class="flex items-center gap-1.5">
+      <div class="hidden items-center gap-1.5 sm:flex">
         <!-- Combined progress indicator -->
         <div class="flex items-center gap-0.5">
           <div
@@ -27,7 +27,7 @@
     <transition name="dropdown">
       <div
         v-if="tooltipOpen"
-        class="absolute right-0 z-50 mt-2 w-[340px] overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-dark-700 dark:bg-dark-800"
+        class="menu-surface absolute right-0 z-50 mt-2 max-h-[75dvh] w-[340px] overflow-auto p-0 max-sm:fixed max-sm:inset-x-3 max-sm:mx-auto max-sm:max-w-[calc(100vw-1.5rem)]"
       >
         <div class="border-b border-gray-100 p-3 dark:border-dark-700">
           <h3 class="text-sm font-semibold text-gray-900 dark:text-white">

@@ -21,7 +21,7 @@
               v-if="showCloseButton"
               type="button"
               @click="emit('close')"
-              class="-mr-2 rounded-md p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/30 focus-visible:ring-offset-2 dark:text-dark-500 dark:hover:bg-dark-700 dark:hover:text-dark-300 dark:focus-visible:ring-offset-dark-900"
+              class="modal-close focus-visible:ring-2 focus-visible:ring-primary-500/30 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-dark-900"
               :aria-label="t('common.close')"
             >
               <Icon name="x" size="md" />

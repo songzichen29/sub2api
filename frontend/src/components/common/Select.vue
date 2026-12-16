@@ -52,7 +52,7 @@
         <div
           v-if="isOpen"
           ref="dropdownRef"
-          class="select-dropdown-portal"
+          class="select-dropdown-portal menu-surface p-0"
           :class="[instanceId]"
           :style="dropdownStyle"
           role="listbox"
@@ -529,7 +529,7 @@ onUnmounted(() => {
 <style scoped>
 .select-trigger {
   @apply flex w-full items-center justify-between gap-2;
-  @apply rounded-md px-3 py-2 text-sm;
+  @apply rounded-xl px-4 py-2.5 text-sm;
   @apply bg-white dark:bg-dark-800;
   @apply border border-gray-200 dark:border-dark-600;
   @apply text-gray-900 dark:text-gray-100;
@@ -573,12 +573,7 @@ onUnmounted(() => {
 
 <style>
 .select-dropdown-portal {
-  @apply w-max min-w-[200px];
-  @apply bg-white dark:bg-dark-800;
-  @apply rounded-lg;
-  @apply border border-gray-200 dark:border-dark-700;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.1);
-  @apply overflow-hidden;
+  @apply w-max min-w-[200px] overflow-hidden;
   pointer-events: auto !important;
 }
 
@@ -595,15 +590,15 @@ onUnmounted(() => {
 }
 
 .select-dropdown-portal .select-options {
-  @apply max-h-80 overflow-y-auto py-1 outline-none;
+  @apply max-h-80 overflow-y-auto p-1.5 outline-none;
 }
 
 .select-dropdown-portal .select-option {
   @apply flex items-center justify-between gap-2;
-  @apply px-4 py-2.5 text-sm;
+  @apply min-h-[2.375rem] rounded-[10px] px-3 py-2 text-sm font-medium;
   @apply text-gray-700 dark:text-gray-300;
   @apply cursor-pointer transition-colors duration-150;
-  @apply hover:bg-gray-50 dark:hover:bg-dark-700;
+  @apply hover:bg-gray-100 dark:hover:bg-dark-700;
   pointer-events: auto !important;
 }
 

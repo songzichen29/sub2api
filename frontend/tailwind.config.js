@@ -1,3 +1,10 @@
+// 将透明度留给 Tailwind 的 /{opacity} 修饰符，切换主题只需更新根元素的 class。
+const themePalette = (name) => Object.fromEntries(
+  [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map(shade => [
+    shade, `rgb(var(--${name}-${shade}) / <alpha-value>)`
+  ])
+)
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{vue,js,ts,jsx,tsx}'],
@@ -5,21 +12,8 @@ export default {
   theme: {
     extend: {
       colors: {
-        // 主色调 - Teal/Cyan 青色系
-        primary: {
-          50: '#f0fdfa',
-          100: '#ccfbf1',
-          200: '#99f6e4',
-          300: '#5eead4',
-          400: '#2dd4bf',
-          500: '#14b8a6',
-          600: '#0d9488',
-          700: '#0f766e',
-          800: '#115e59',
-          900: '#134e4a',
-          950: '#042f2e'
-        },
-        // 辅助色 - 深蓝灰
+        primary: themePalette('primary'),
+        gray: themePalette('gray'),
         accent: {
           50: '#f8fafc',
           100: '#f1f5f9',
@@ -33,7 +27,6 @@ export default {
           900: '#0f172a',
           950: '#020617'
         },
-        // 深色模式背景
         dark: {
           50: '#f8fafc',
           100: '#f1f5f9',
@@ -50,41 +43,36 @@ export default {
       },
       fontFamily: {
         sans: [
-          'PingFang SC',
-          'Microsoft YaHei UI',
-          'Microsoft YaHei',
-          'Noto Sans CJK SC',
-          'system-ui',
           '-apple-system',
           'BlinkMacSystemFont',
+          'system-ui',
           'Segoe UI',
           'Roboto',
           'Helvetica Neue',
-          'Arial',
           'PingFang SC',
           'Hiragino Sans GB',
           'Microsoft YaHei',
+          'Arial',
           'sans-serif'
         ],
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
       },
       boxShadow: {
-        glass: '0 8px 32px rgba(0, 0, 0, 0.08)',
-        'glass-sm': '0 4px 16px rgba(0, 0, 0, 0.06)',
-        glow: '0 0 20px rgba(20, 184, 166, 0.25)',
-        'glow-lg': '0 0 40px rgba(20, 184, 166, 0.35)',
-        card: '0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06)',
-        'card-hover': '0 10px 40px rgba(0, 0, 0, 0.08)',
+        glass: '0 8px 24px rgb(20 22 32 / 0.06)',
+        'glass-sm': '0 3px 12px rgb(20 22 32 / 0.05)',
+        glow: '0 0 20px rgb(var(--primary-500) / var(--glow-opacity))',
+        'glow-lg': '0 0 40px rgb(var(--primary-500) / var(--glow-strong-opacity))',
+        card: '0 3px 14px rgb(20 22 32 / 0.035), 0 1px 2px rgb(20 22 32 / 0.02)',
+        'card-hover': '0 5px 20px rgb(20 22 32 / 0.07)',
         'inner-glow': 'inset 0 1px 0 rgba(255, 255, 255, 0.1)'
       },
       backgroundImage: {
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
-        'gradient-primary': 'linear-gradient(135deg, #14b8a6 0%, #0d9488 100%)',
+        'gradient-primary': 'linear-gradient(135deg, rgb(var(--primary-500)) 0%, rgb(var(--primary-600)) 100%)',
         'gradient-dark': 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
         'gradient-glass':
           'linear-gradient(135deg, rgba(255,255,255,0.1) 0%, rgba(255,255,255,0.05) 100%)',
-        'mesh-gradient':
-          'radial-gradient(at 40% 20%, rgba(20, 184, 166, 0.12) 0px, transparent 50%), radial-gradient(at 80% 0%, rgba(6, 182, 212, 0.08) 0px, transparent 50%), radial-gradient(at 0% 50%, rgba(20, 184, 166, 0.08) 0px, transparent 50%)'
+        'mesh-gradient': 'var(--mesh)'
       },
       animation: {
         'fade-in': 'fadeIn 0.3s ease-out',
@@ -122,8 +110,8 @@ export default {
           '100%': { backgroundPosition: '200% 0' }
         },
         glow: {
-          '0%': { boxShadow: '0 0 20px rgba(20, 184, 166, 0.25)' },
-          '100%': { boxShadow: '0 0 30px rgba(20, 184, 166, 0.4)' }
+          '0%': { boxShadow: '0 0 20px rgb(var(--primary-500) / var(--glow-opacity))' },
+          '100%': { boxShadow: '0 0 30px rgb(var(--primary-500) / var(--glow-strong-opacity))' }
         }
       },
       backdropBlur: {

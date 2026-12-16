@@ -185,6 +185,20 @@ export default {
     }
   },
   "nav": {
+    "sections": {
+      "access": "接入服务",
+      "usage": "用量分析",
+      "billing": "费用中心",
+      "rewards": "活动福利",
+      "personal": "个人中心",
+      "more": "更多服务",
+      "users": "用户与权限",
+      "resources": "资源管理",
+      "finance": "财务管理",
+      "operations": "运营管理",
+      "audit": "日志与审计",
+      "system": "系统管理"
+    },
     "dashboard": "仪表盘",
     "announcements": "公告",
     "apiKeys": "API 密钥",

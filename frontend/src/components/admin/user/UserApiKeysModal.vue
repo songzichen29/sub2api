@@ -55,7 +55,7 @@
     <div
       v-if="groupSelectorKeyId !== null && dropdownPosition"
       ref="dropdownRef"
-      class="animate-in fade-in slide-in-from-top-2 fixed z-[100000020] w-[380px] max-w-[calc(100vw-16px)] overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-black/5 duration-200 dark:bg-dark-800 dark:ring-white/10"
+      class="animate-in fade-in slide-in-from-top-2 fixed z-[100000020] w-[380px] max-w-[calc(100vw-16px)] menu-surface overflow-hidden p-0 duration-200"
       :style="{ top: dropdownPosition.top + 'px', left: dropdownPosition.left + 'px' }"
     >
       <div class="max-h-64 overflow-y-auto p-1.5">
@@ -63,7 +63,7 @@
         <button
           @click="changeGroup(selectedKeyForGroup!, null)"
           :class="[
-            'flex w-full items-center rounded-lg px-3 py-2 text-sm transition-colors',
+            'menu-item w-full',
             !selectedKeyForGroup?.group_id
               ? 'bg-primary-50 dark:bg-primary-900/20'
               : 'hover:bg-gray-100 dark:hover:bg-dark-700'
@@ -84,7 +84,7 @@
           :data-subscription-option="option.subscription?.id"
           @click="changeGroup(selectedKeyForGroup!, option)"
           :class="[
-            'flex w-full flex-col items-stretch rounded-lg px-3 py-2 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+            'flex w-full flex-col items-stretch rounded-[10px] px-3 py-2 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60',
             isSelectedOption(selectedKeyForGroup, option)
               ? 'bg-primary-50 dark:bg-primary-900/20'
               : 'hover:bg-gray-100 dark:hover:bg-dark-700'

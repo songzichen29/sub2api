@@ -17,7 +17,7 @@ export default {
       "channelMonitor": {
         "title": "Channel Monitor",
         "description": "Periodically probe configured channels and surface availability / latency to users. Turning it off stops the scheduler and returns an empty list on the user page.",
-        "configureLink": "Configure monitors in Channel Management > Channel Monitor",
+        "configureLink": "Configure monitors in Resources > Channel Monitor",
         "enabled": "Enable Channel Monitor",
         "enabledHint": "Disabling stops background checks; existing history is preserved.",
         "defaultInterval": "Default check interval (seconds)",
@@ -38,7 +38,7 @@ export default {
       "availableChannels": {
         "title": "Available Channels",
         "description": "Show logged-in users an aggregate view of the channels, models and pricing they can access. Disabled by default.",
-        "configureLink": "Configure model pricing in Channel Management > Channel Pricing",
+        "configureLink": "Configure model pricing in Resources > Channel Pricing",
         "enabled": "Enable Available Channels",
         "enabledHint": "When off, the sidebar entry is hidden and the endpoint returns an empty list."
       },

@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="space-y-6">
+    <div class="min-w-0 space-y-4 sm:space-y-6">
       <div v-if="loading && !stats" class="flex items-center justify-center py-12"><LoadingSpinner /></div>
       <div v-if="loadErrors.stats" role="alert" class="card flex items-center justify-between gap-4 p-5">
         <p class="text-sm text-red-700 dark:text-red-400">{{ t('dashboard.statsLoadFailed') }}</p>
@@ -18,14 +18,14 @@
         </div>
         <UserDashboardCharts v-else v-model:startDate="startDate" v-model:endDate="endDate" v-model:granularity="granularity" :loading="loadingCharts" :trend="trendData" :models="modelStats" @dateRangeChange="loadCharts" @granularityChange="loadCharts" @refresh="refreshAll" />
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div class="lg:col-span-2">
+          <div class="min-w-0 lg:col-span-2">
             <div v-if="loadErrors.usage" role="alert" class="card flex items-center justify-between gap-4 p-5">
               <p class="text-sm text-red-700 dark:text-red-400">{{ t('usage.failedToLoad') }}</p>
               <button class="btn btn-secondary" :disabled="loadingUsage" @click="loadRecent">{{ t('common.retry') }}</button>
             </div>
             <UserDashboardRecentUsage v-else :data="recentUsage" :loading="loadingUsage" />
           </div>
-          <div class="lg:col-span-1"><UserDashboardQuickActions /></div>
+          <div class="min-w-0 lg:col-span-1"><UserDashboardQuickActions /></div>
         </div>
       </template>
     </div>

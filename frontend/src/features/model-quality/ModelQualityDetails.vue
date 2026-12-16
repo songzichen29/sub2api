@@ -1,19 +1,19 @@
 <template>
   <BaseDialog :show="!!selection" :title="dialogTitle" width="full" panel-class="workspace-page" @close="emit('close')">
     <div class="flex h-[min(76dvh,850px)] max-h-[calc(90dvh-8rem)] min-h-0 flex-col gap-3">
-      <div class="flex shrink-0 flex-wrap items-start gap-x-6 gap-y-1 border-b border-gray-200 text-sm dark:border-dark-700">
-        <div class="flex shrink-0 gap-4" role="tablist" :aria-label="t('modelQuality.resultScope')">
-          <button v-if="selection?.batchId" type="button" role="tab" data-scope="current" class="border-b-2 px-1 py-2" :class="scope === 'current' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500'" :aria-selected="scope === 'current'" @click="changeScope('current')">{{ t('modelQuality.currentResults') }}</button>
-          <button v-if="!snapshotOnly" type="button" role="tab" data-scope="history" class="border-b-2 px-1 py-2" :class="scope === 'history' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500'" :aria-selected="scope === 'history'" @click="changeScope('history')">{{ t('modelQuality.history') }}</button>
+      <div class="flex shrink-0 flex-wrap items-start gap-2 text-sm">
+        <div class="shrink-0" role="tablist" :aria-label="t('modelQuality.resultScope')">
+          <button v-if="selection?.batchId" type="button" role="tab" data-scope="current" :aria-selected="scope === 'current'" @click="changeScope('current')">{{ t('modelQuality.currentResults') }}</button>
+          <button v-if="!snapshotOnly" type="button" role="tab" data-scope="history" :aria-selected="scope === 'history'" @click="changeScope('history')">{{ t('modelQuality.history') }}</button>
         </div>
-        <div v-if="models.length > 1" class="flex min-w-0 flex-1 basis-full flex-wrap gap-x-3 gap-y-1 sm:basis-0" role="group" :aria-label="t('modelQuality.model')" data-model-switcher>
-          <button v-for="item in models" :key="item" type="button" class="max-w-full break-all border-b-2 px-2 py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500" :class="model === item ? 'border-primary-500 font-medium text-primary-600 dark:text-primary-400' : 'border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100'" :aria-pressed="model === item" :data-model-button="item" @click="changeModel(item)">{{ item }}</button>
+        <div v-if="models.length > 1" class="workspace-tabs min-w-0 flex-1 basis-full sm:basis-0" role="group" :aria-label="t('modelQuality.model')" data-model-switcher>
+          <button v-for="item in models" :key="item" type="button" class="max-w-full break-all text-left" :aria-pressed="model === item" :data-model-button="item" @click="changeModel(item)">{{ item }}</button>
         </div>
         <span v-else-if="models.length" class="min-w-0 break-all py-2 text-gray-500 dark:text-gray-400">{{ models[0] }}</span>
       </div>
       <div class="flex shrink-0 flex-wrap items-center justify-between gap-3">
-        <div class="flex gap-1 border-b border-gray-200 dark:border-dark-700" role="tablist" :aria-label="t('modelQuality.resultTabs')">
-          <button v-for="tab in tabs" :key="tab" type="button" role="tab" class="border-b-2 px-3 py-2 text-sm" :class="benchmark === tab ? 'border-primary-500 font-medium text-primary-600 dark:text-primary-400' : 'border-transparent text-gray-500'" :aria-selected="benchmark === tab" :data-benchmark-tab="tab" @click="changeTab(tab)">{{ qualityBenchmarkLabel(tab, t) }}</button>
+        <div role="tablist" :aria-label="t('modelQuality.resultTabs')">
+          <button v-for="tab in tabs" :key="tab" type="button" role="tab" :aria-selected="benchmark === tab" :data-benchmark-tab="tab" @click="changeTab(tab)">{{ qualityBenchmarkLabel(tab, t) }}</button>
         </div>
         <div class="flex items-center gap-3 text-xs text-gray-500">
           <label class="flex items-center gap-2"><span>{{ t('modelQuality.cardZoom') }}</span><input v-model.number="size" type="range" min="180" max="420" step="20" class="w-20 accent-primary-500" :aria-label="t('modelQuality.cardZoom')" /></label>
@@ -37,9 +37,9 @@
   </BaseDialog>
   <BaseDialog :show="!!expanded" :title="expanded ? `${expanded.target.model} · ${t(`modelQuality.verdicts.${qualityVerdict(expanded)}`)}` : ''" width="full" :z-index="60" @close="expandedID = ''">
     <div v-if="expanded" class="flex h-[min(70dvh,760px)] max-h-[calc(90dvh-8rem)] min-h-0 flex-col gap-3" data-quality-expanded>
-      <div v-if="expanded.result?.html" class="flex shrink-0 gap-4 text-sm">
-        <button type="button" :class="expandedMode === 'preview' ? 'font-medium text-primary-600' : 'text-gray-500'" @click="expandedMode = 'preview'">{{ t('modelQuality.preview') }}</button>
-        <button type="button" :class="expandedMode === 'source' ? 'font-medium text-primary-600' : 'text-gray-500'" @click="expandedMode = 'source'">{{ t('modelQuality.sourceView') }}</button>
+      <div v-if="expanded.result?.html" class="workspace-tabs shrink-0">
+        <button type="button" :aria-pressed="expandedMode === 'preview'" @click="expandedMode = 'preview'">{{ t('modelQuality.preview') }}</button>
+        <button type="button" :aria-pressed="expandedMode === 'source'" @click="expandedMode = 'source'">{{ t('modelQuality.sourceView') }}</button>
       </div>
       <div v-if="expanded.result?.html && expandedMode === 'preview'" class="min-h-0 flex-1">
         <ModelQualityPreview :html="expanded.result.html" :title="t('modelQuality.preview')" fill />

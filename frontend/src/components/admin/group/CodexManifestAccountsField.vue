@@ -65,7 +65,7 @@
         />
         <div
           v-if="showDropdown && (searchResults.length > 0 || searchKeyword.trim() !== '')"
-          class="absolute z-50 mt-1 max-h-48 w-full overflow-auto rounded-lg border bg-white shadow-lg dark:border-dark-600 dark:bg-dark-800"
+          class="menu-surface absolute z-50 mt-1 max-h-48 w-full overflow-auto dark:border-dark-600"
           data-testid="codex-manifest-dropdown"
         >
           <p
@@ -79,7 +79,7 @@
             v-for="account in searchResults"
             :key="account.id"
             type="button"
-            class="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-dark-700"
+            class="menu-item w-full break-all"
             :class="{
               'opacity-50': config.account_ids.includes(account.id),
             }"

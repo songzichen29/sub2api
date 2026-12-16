@@ -251,13 +251,13 @@ onBeforeUnmount(() => {
   @apply sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto border-r border-gray-200 bg-gray-50 px-5 py-7 dark:border-dark-800 dark:bg-dark-900;
 }
 .doc-search {
-  @apply flex items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-2.5 focus-within:border-primary-500 focus-within:ring-1 focus-within:ring-primary-500 dark:border-dark-700 dark:bg-dark-950;
+  @apply flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2.5 focus-within:border-primary-500 focus-within:ring-1 focus-within:ring-primary-500 dark:border-dark-700 dark:bg-dark-950;
 }
 .doc-search input { @apply min-w-0 flex-1 border-0 bg-transparent p-0 text-sm outline-none placeholder:text-gray-400 focus:ring-0 dark:placeholder:text-dark-500; }
-.doc-header-link { @apply items-center gap-2 px-2 py-2 text-sm text-gray-600 hover:text-primary-700 dark:text-dark-300 dark:hover:text-primary-300; }
-.doc-icon-button { @apply inline-flex items-center justify-center rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white; }
-.doc-side-link { @apply block border-l-2 border-transparent px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-dark-300 dark:hover:bg-dark-800 dark:hover:text-white; }
-.doc-side-link.is-active { @apply border-primary-600 bg-primary-50 font-medium text-primary-700 dark:border-primary-400 dark:bg-primary-500/10 dark:text-primary-300; }
+.doc-header-link { @apply items-center gap-2 rounded-[10px] px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-primary-700 dark:hover:bg-dark-800 dark:text-dark-300 dark:hover:text-primary-300; }
+.doc-icon-button { @apply inline-flex items-center justify-center rounded-full p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white; }
+.doc-side-link { @apply block min-h-[2.375rem] rounded-[10px] px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-dark-300 dark:hover:bg-dark-800 dark:hover:text-white; }
+.doc-side-link.is-active { @apply bg-primary-50 font-semibold text-primary-700 dark:bg-primary-500/10 dark:text-primary-300; }
 .doc-section { @apply scroll-mt-24 border-b border-gray-200 py-8 outline-none dark:border-dark-800; }
 .doc-section:first-of-type { @apply pt-0; }
 .doc-section:focus-visible { @apply outline outline-2 outline-offset-4 outline-primary-500; }
@@ -266,8 +266,8 @@ onBeforeUnmount(() => {
 .doc-section-layout { display: grid; gap: 24px; }
 .doc-copy { @apply text-sm leading-7 text-gray-700 dark:text-dark-200; }
 .doc-text-link { @apply inline-flex items-center gap-2 text-sm font-medium text-primary-700 hover:underline dark:text-primary-300; }
-.doc-example-button { @apply border-b-2 border-transparent pb-2 text-xs text-gray-500 hover:text-gray-900 dark:text-dark-400 dark:hover:text-white; }
-.doc-example-button.is-active { @apply border-primary-600 font-medium text-primary-700 dark:border-primary-400 dark:text-primary-300; }
+.doc-example-button { @apply rounded-[10px] px-3 py-2 text-xs text-gray-500 hover:text-gray-900 dark:text-dark-400 dark:hover:text-white; }
+.doc-example-button.is-active { @apply bg-primary-50 font-medium text-primary-700 dark:bg-primary-900/20 dark:text-primary-300; }
 @media (min-width: 1024px) { .docs-layout { grid-template-columns: 248px minmax(0, 1fr); } }
 @media (min-width: 1280px) {
   .doc-section-layout.has-examples { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 32px; }

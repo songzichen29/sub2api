@@ -47,7 +47,7 @@
     <!-- Suggestions dropdown：仅在聚焦且有 draft 时展示，避免空 dropdown 占位。 -->
     <div v-if="showDropdown && filteredSuggestions.length > 0" class="relative">
       <ul
-        class="absolute left-0 right-0 z-50 mt-1 max-h-48 overflow-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-600 dark:bg-dark-700"
+        class="menu-surface absolute left-0 right-0 z-50 mt-1 max-h-48 overflow-auto dark:border-dark-600 dark:bg-dark-700"
         @mousedown.prevent
       >
         <li

@@ -1,18 +1,17 @@
 <template>
-  <div class="min-h-screen bg-gray-50 dark:bg-dark-950">
+  <div class="app-shell min-h-screen bg-gray-50 dark:bg-dark-950" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
     <!-- Sidebar -->
     <AppSidebar />
 
     <!-- Main Content Area -->
     <div
-      class="relative min-h-screen transition-all duration-300"
-      :class="[sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-64']"
+      class="relative min-h-screen transition-[margin-left] duration-300 lg:ml-[var(--console-sidebar-width)]"
     >
       <!-- Header -->
       <AppHeader />
 
       <!-- Main Content -->
-      <main class="app-main min-w-0 w-full p-4 md:p-6 max-lg:pb-[calc(5rem+env(safe-area-inset-bottom))]">
+      <main class="app-main w-full min-w-0">
         <slot />
       </main>
     </div>
@@ -47,3 +46,27 @@ onMounted(() => {
 
 defineExpose({ replayTour })
 </script>
+
+<style scoped>
+.app-shell {
+  --console-sidebar-width: 13.75rem;
+  --console-bar-height: 3.5rem;
+  --console-gutter: clamp(1rem, 2vw, 1.5rem);
+  --console-bottom: 0px;
+}
+
+.sidebar-collapsed {
+  --console-sidebar-width: 4rem;
+}
+
+.app-main {
+  padding: var(--console-gutter);
+  padding-bottom: calc(var(--console-gutter) + var(--console-bottom));
+}
+
+@media (max-width: 1023px) {
+  .app-shell {
+    --console-bottom: calc(4rem + env(safe-area-inset-bottom));
+  }
+}
+</style>

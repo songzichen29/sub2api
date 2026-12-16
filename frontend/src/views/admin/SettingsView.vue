@@ -11,7 +11,7 @@
       <!-- Settings Form -->
       <form v-else @submit.prevent="saveSettings" class="space-y-6" novalidate>
         <!-- Tab Navigation -->
-        <div class="sticky top-16 z-20 overflow-x-auto settings-tabs-shell settings-tabs-scroll">
+        <div class="sticky top-[var(--console-bar-height)] z-20 overflow-x-auto settings-tabs-shell settings-tabs-scroll">
           <nav class="settings-tabs" :aria-label="t('nav.settings')">
             <button
               v-for="tab in settingsTabs"
@@ -12881,7 +12881,7 @@ watch(
 
 /* ============ Settings Tab Navigation ============ */
 .settings-tabs-shell {
-  @apply sticky top-16 z-20 border-b border-gray-200 bg-gray-50 py-1 dark:border-dark-700 dark:bg-dark-950;
+  @apply sticky top-[var(--console-bar-height)] z-20 border-b border-gray-200 bg-gray-50 py-1 dark:border-dark-700 dark:bg-dark-950;
 }
 
 .settings-tabs-scroll {
@@ -12889,15 +12889,15 @@ watch(
 }
 
 .settings-tabs {
-  @apply flex min-w-max gap-5;
+  @apply flex min-w-max gap-1 rounded-2xl bg-gray-100 p-1 dark:bg-dark-800;
 }
 
 .settings-tab {
-  @apply flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-1 py-2 text-sm font-medium text-gray-600 transition-colors duration-150 dark:text-dark-300;
+  @apply flex min-h-[2.375rem] shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] px-3 py-2 text-sm font-medium text-gray-600 transition-colors duration-150 dark:text-dark-300;
 }
 
 .settings-tab:hover {
-  @apply text-gray-900 dark:text-white;
+  @apply bg-white/60 text-gray-900 dark:bg-dark-700/60 dark:text-white;
 }
 
 .settings-tab:focus-visible {
@@ -12905,7 +12905,7 @@ watch(
 }
 
 .settings-tab-active {
-  @apply border-primary-600 text-primary-700 dark:border-primary-400 dark:text-primary-300;
+  @apply bg-white font-semibold text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300;
 }
 
 .settings-tab-icon {
@@ -12917,6 +12917,6 @@ watch(
 }
 
 .settings-save-dock {
-  @apply sticky bottom-3 z-20 ml-auto flex w-fit items-center rounded-lg border border-gray-200 bg-white p-1.5 shadow-sm dark:border-dark-700 dark:bg-dark-900;
+  @apply sticky bottom-[calc(var(--console-bottom)+0.75rem)] z-20 ml-auto flex w-fit items-center rounded-2xl border border-gray-200 bg-white p-1.5 shadow-sm dark:border-dark-700 dark:bg-dark-900;
 }
 </style>

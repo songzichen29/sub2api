@@ -70,13 +70,13 @@
             </button>
             <div
               v-if="showColumnDropdown"
-              class="absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
+              class="menu-surface absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto dark:border-dark-600"
             >
               <button
                 v-for="col in toggleableColumns"
                 :key="col.key"
                 @click="toggleColumn(col.key)"
-                class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+                class="menu-item w-full justify-between"
               >
                 <span>{{ col.label }}</span>
                 <Icon
@@ -1235,7 +1235,7 @@
       <div
         v-if="groupSelectorKeyId !== null && dropdownPosition"
         ref="dropdownRef"
-        class="animate-in fade-in slide-in-from-top-2 fixed z-[100000020] w-max max-w-[calc(100vw-16px)] overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-black/5 duration-200 sm:min-w-[380px] dark:bg-dark-800 dark:ring-white/10"
+        class="animate-in fade-in slide-in-from-top-2 fixed z-[100000020] w-max max-w-[calc(100vw-16px)] menu-surface overflow-hidden p-0 duration-200 sm:min-w-[380px]"
         style="pointer-events: auto !important;"
         :style="{
           top: dropdownPosition.top !== undefined ? dropdownPosition.top + 'px' : undefined,
@@ -1268,7 +1268,7 @@
             :data-subscription-option="option.subscription?.id"
             @click="changeGroup(selectedKeyForGroup!, option)"
             :class="[
-              'flex w-full flex-col items-stretch rounded-lg px-3 py-2.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+              'flex w-full flex-col items-stretch rounded-[10px] px-3 py-2.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60',
               'border-b border-gray-100 last:border-0 dark:border-dark-700',
               isSelectedGroupOption(selectedKeyForGroup, option)
                 ? 'bg-primary-50 dark:bg-primary-900/20'

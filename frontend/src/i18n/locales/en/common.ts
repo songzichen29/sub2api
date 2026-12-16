@@ -185,6 +185,20 @@ export default {
     }
   },
   "nav": {
+    "sections": {
+      "access": "API & Tools",
+      "usage": "Usage & Errors",
+      "billing": "Billing",
+      "rewards": "Rewards",
+      "personal": "Personal",
+      "more": "More Services",
+      "users": "Users & Access",
+      "resources": "Resources",
+      "finance": "Finance",
+      "operations": "Operations",
+      "audit": "Logs & Audits",
+      "system": "System"
+    },
     "dashboard": "Dashboard",
     "announcements": "Announcements",
     "apiKeys": "API Keys",

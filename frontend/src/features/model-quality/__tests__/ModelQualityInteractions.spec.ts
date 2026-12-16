@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ModelQualityStrip from '../ModelQualityStrip.vue'
 import ModelQualityDetails from '../ModelQualityDetails.vue'
@@ -17,7 +18,10 @@ vi.mock('vue-i18n', async () => {
 })
 vi.mock('@/utils/featureFlags', () => ({ isChannelMonitorQuotaVisible: () => false }))
 let wrapper: ReturnType<typeof mount>
-beforeEach(() => vi.resetAllMocks())
+beforeEach(() => {
+  vi.resetAllMocks()
+  setActivePinia(createPinia())
+})
 afterEach(() => wrapper?.unmount())
 
 const target = { group_id: 1, group_name: 'Group', channel_id: 9, channel_name: 'Channel', model: 'model', benchmark: 'candy', reasoning_effort: 'high', service_tier: '' }
