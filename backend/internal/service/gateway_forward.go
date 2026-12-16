@@ -39,8 +39,8 @@ func (s *GatewayService) shouldRetryUpstreamError(account *Account, statusCode i
 		return statusCode == 403
 	}
 
-	// API Key 账号：未配置的错误码重试
-	return !account.ShouldHandleErrorCode(statusCode)
+	// 池模式由 handler 统一计数，不能再叠加这里的通用重试。
+	return !account.IsPoolMode() && !account.ShouldHandleErrorCode(statusCode)
 }
 
 // shouldFailoverUpstreamError determines whether an upstream error should trigger account failover.
@@ -771,9 +771,8 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 				}(),
 			})
 			return nil, &UpstreamFailoverError{
-				StatusCode:             resp.StatusCode,
-				ResponseBody:           respBody,
-				RetryableOnSameAccount: account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
+				StatusCode:   resp.StatusCode,
+				ResponseBody: respBody,
 			}
 		}
 		return s.handleRetryExhaustedError(ctx, resp, c, account, reqModel)
@@ -809,7 +808,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		return nil, &UpstreamFailoverError{
 			StatusCode:             resp.StatusCode,
 			ResponseBody:           respBody,
-			RetryableOnSameAccount: account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
+			RetryableOnSameAccount: account.poolRetryableResponse(resp.StatusCode, respBody),
 		}
 	}
 	if resp.StatusCode >= 400 {
@@ -857,7 +856,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 					logger.LegacyPrintf("service.gateway", "Account %d: 400 error, attempting failover", account.ID)
 				}
 				s.handleFailoverSideEffects(ctx, resp, account, reqModel)
-				return nil, &UpstreamFailoverError{StatusCode: resp.StatusCode, ResponseBody: respBody}
+				return nil, &UpstreamFailoverError{StatusCode: resp.StatusCode, ResponseBody: respBody, RetryableOnSameAccount: account.poolRetryableResponse(resp.StatusCode, respBody)}
 			}
 		}
 		return s.handleErrorResponse(ctx, resp, c, account, reqModel)
@@ -1098,12 +1097,13 @@ func (s *GatewayService) isStickyAccountUpstreamRestricted(ctx context.Context, 
 }
 
 // sseStreamErrorEventFailover 把上游 HTTP 200 + SSE 流体内的 event:error 帧转为
-// UpstreamFailoverError：尚未向客户端写出内容且错误类型为 overloaded_error 时按 529
-// 处理并触发账号侧副作用，其余按 403；同时登记 stream_error 运维记录。
+// UpstreamFailoverError。输出前的 overloaded_error 按 529 处理；池模式只对
+// 可识别的上游错误按语义状态重试，不把未知错误的历史 403 归类当成重试依据。
 func (s *GatewayService) sseStreamErrorEventFailover(ctx context.Context, c *gin.Context, account *Account, resp *http.Response, rawData, model string, outputStarted bool) *UpstreamFailoverError {
 	body := []byte(rawData)
 	semanticStatus := http.StatusForbidden
-	if !outputStarted && gjson.GetBytes(body, "error.type").String() == "overloaded_error" {
+	errorType := gjson.GetBytes(body, "error.type").String()
+	if !outputStarted && errorType == "overloaded_error" {
 		semanticStatus = 529
 		syntheticResp := &http.Response{
 			StatusCode: semanticStatus,
@@ -1111,6 +1111,18 @@ func (s *GatewayService) sseStreamErrorEventFailover(ctx context.Context, c *gin
 			Body:       io.NopCloser(bytes.NewReader(body)),
 		}
 		s.handleFailoverSideEffects(ctx, syntheticResp, account, model)
+	}
+	retryable := false
+	if !outputStarted && account.IsPoolMode() {
+		switch errorType {
+		case "rate_limit_error":
+			semanticStatus = http.StatusTooManyRequests
+		case "api_error":
+			semanticStatus = http.StatusInternalServerError
+		}
+		if semanticStatus != http.StatusForbidden || errorType == "permission_error" {
+			retryable = account.poolRetryableResponse(semanticStatus, body)
+		}
 	}
 
 	upstreamMsg := sanitizeUpstreamErrorMessage(
@@ -1146,7 +1158,8 @@ func (s *GatewayService) sseStreamErrorEventFailover(ctx context.Context, c *gin
 	)
 
 	return &UpstreamFailoverError{
-		StatusCode:   semanticStatus,
-		ResponseBody: body,
+		StatusCode:             semanticStatus,
+		ResponseBody:           body,
+		RetryableOnSameAccount: retryable,
 	}
 }

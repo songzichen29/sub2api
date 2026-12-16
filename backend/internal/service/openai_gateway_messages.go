@@ -1277,10 +1277,18 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 		return isTerminalEvent
 	}
 
+	// response.created 和心跳只携带元数据，不能当作已计量的部分结果拦住池模式重试。
+	preContentFailover := func(err error) (*OpenAIForwardResult, error) {
+		if account.poolRetryPending && !clientDisconnected && !openAIUsageHasTokens(&usage) && searchCount == 0 {
+			return nil, err
+		}
+		return resultWithUsage(), err
+	}
+
 	// finalizeStream sends any remaining Anthropic events and returns the result.
 	finalizeStream := func() (*OpenAIForwardResult, error) {
 		if streamFailoverErr != nil {
-			return resultWithUsage(), streamFailoverErr
+			return preContentFailover(streamFailoverErr)
 		}
 		if streamNonFailoverErr != nil {
 			return resultWithUsage(), streamNonFailoverErr
@@ -1320,16 +1328,15 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 		if !clientOutputStarted && c.Request.Context().Err() != nil {
 			clientDisconnected = true
 		}
-		result := resultWithUsage()
 		if clientDisconnected {
-			return result, fmt.Errorf("stream usage incomplete: missing terminal event")
+			return resultWithUsage(), fmt.Errorf("stream usage incomplete: missing terminal event")
 		}
 		message := "OpenAI messages stream ended before a terminal event"
 		if !clientOutputStarted {
-			return result, s.newOpenAIStreamFailoverError(c, account, false, requestID, nil, message)
+			return preContentFailover(s.newOpenAIStreamFailoverError(c, account, false, requestID, nil, message))
 		}
 		s.recordOpenAIMessagesStreamUpstreamError(c, account, requestID, "stream_missing_terminal", message)
-		return result, fmt.Errorf("stream usage incomplete: missing terminal event")
+		return resultWithUsage(), fmt.Errorf("stream usage incomplete: missing terminal event")
 	}
 	processFrame := func(frame openAICompatSSEFrame) bool {
 		payload := openAICompatPayloadWithEventType(frame.Data, frame.EventType)

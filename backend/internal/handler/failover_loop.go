@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -81,6 +82,52 @@ func sameAccountRetryDelayFor(failoverErr *service.UpstreamFailoverError, retryC
 		delay *= 2
 	}
 	return delay
+}
+
+// 同号重试必须留在已取得并发槽的账号内，不能依赖粘性会话重新选号。
+// 最后一次传原始账号，让服务按最终错误执行冷却；与外层故障转移共用计数。
+func forwardWithPoolRetries[T service.OpenAIForwardResult | service.ForwardResult | service.SystemOneForwardResult](
+	c *gin.Context, account *service.Account, counts map[int64]int, forward func(*service.Account) (*T, error),
+) (*T, error) {
+	if !account.IsPoolMode() {
+		return forward(account)
+	}
+	limit := account.GetPoolModeRetryCount()
+	ctx := c.Request.Context()
+	writtenSize := service.OpenAICompactKeepaliveAdjustedWrittenSize
+	if service.OpenAIImagesJSONKeepalivePresent(c) {
+		writtenSize = service.OpenAIImagesJSONKeepaliveAdjustedWrittenSize
+	}
+	before := writtenSize(c)
+	for {
+		attempt := account
+		if counts[account.ID] < limit {
+			attempt = account.WithPendingPoolRetry()
+		}
+		result, err := forward(attempt)
+		var failure *service.UpstreamFailoverError
+		if !errors.As(err, &failure) {
+			return result, err
+		}
+		failure.PoolModeHandled = true
+		if result != nil || service.IsResponseCommitted(c) || writtenSize(c) != before ||
+			failure.IsCredentialFailure() || !failure.ShouldRetryNextAccount() || failure.Stage == service.GatewayFailureStageRequestCompatibility {
+			failure.RetryableOnSameAccount = false
+			return result, err
+		}
+		if ctx.Err() != nil || !sameAccountRetryAllowed(failure, counts[account.ID], limit) {
+			return result, err
+		}
+		counts[account.ID]++
+		delay := sameAccountRetryDelayFor(failure, counts[account.ID])
+		logger.FromContext(ctx).Warn("gateway.pool_mode_same_account_retry",
+			zap.Int64("account_id", account.ID), zap.Int("upstream_status", failure.StatusCode),
+			zap.Int("retry_count", counts[account.ID]), zap.Int("retry_limit", sameAccountRetryLogLimit(failure, limit)),
+			zap.Duration("retry_delay", delay))
+		if !sleepWithContext(ctx, delay) || ctx.Err() != nil || !sameAccountRetryDeadlineAllows(failure) {
+			return result, err
+		}
+	}
 }
 
 // wsSameAccountRetryAllowed preserves the WebSocket retry contract: an OAuth
@@ -277,6 +324,9 @@ func (s *FailoverState) HandleFailoverError(
 		return FailoverCanceled
 	}
 	s.LastFailoverErr = failoverErr
+	if failoverErr != nil && failoverErr.PoolModeHandled && !failoverErr.ShouldRetryNextAccount() {
+		return FailoverExhausted
+	}
 
 	// 同账号重试不算切换账号，粘性会话仅在实际切换时强制缓存计费。
 	retryCount := s.SameAccountRetryCount[accountID]
@@ -353,7 +403,7 @@ func (s *FailoverState) HandleSelectionExhausted(ctx context.Context) FailoverAc
 		return FailoverCanceled
 	}
 
-	if s.LastFailoverErr != nil &&
+	if s.LastFailoverErr != nil && !s.LastFailoverErr.PoolModeHandled &&
 		s.LastFailoverErr.StatusCode == http.StatusServiceUnavailable &&
 		s.SwitchCount <= s.MaxSwitches {
 

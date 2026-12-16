@@ -785,7 +785,9 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 				service.WithForwardGeminiSession(sessionGroupID, sessionKey),
 			)
 		} else {
-			result, err = h.geminiCompatService.ForwardNative(requestCtx, c, account, modelName, action, stream, body)
+			result, err = forwardWithPoolRetries(c, account, fs.SameAccountRetryCount, func(account *service.Account) (*service.ForwardResult, error) {
+				return h.geminiCompatService.ForwardNative(requestCtx, c, account, modelName, action, stream, body)
+			})
 		}
 		if accountReleaseFunc != nil {
 			accountReleaseFunc()

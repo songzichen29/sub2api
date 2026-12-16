@@ -238,7 +238,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 	if resp.StatusCode >= 400 {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 		policy := ErrorPolicyNone
-		if s.rateLimitService != nil {
+		if s.rateLimitService != nil || checkedPolicy != nil {
 			policy = s.finalErrorPolicy(ctx, account, resp.StatusCode, respBody, mappedModel, checkedPolicy)
 		}
 		if policy == ErrorPolicyNone || policy == ErrorPolicyMatched {
@@ -246,7 +246,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 		}
 		evBody := unwrapIfNeeded(account.Type == AccountTypeOAuth, respBody)
 
-		if s.shouldFailoverGeminiUpstreamError(resp.StatusCode) {
+		if s.shouldFailoverGeminiUpstreamError(resp.StatusCode) || account.poolRetryableResponse(resp.StatusCode, evBody) {
 			upstreamMsg := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(evBody)))
 			appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 				ProxyID:            opsUpstreamProxyID(account),
@@ -262,7 +262,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 			return nil, &UpstreamFailoverError{
 				StatusCode:             resp.StatusCode,
 				ResponseBody:           evBody,
-				RetryableOnSameAccount: account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
+				RetryableOnSameAccount: account.poolRetryableResponse(resp.StatusCode, evBody),
 			}
 		}
 

@@ -122,6 +122,7 @@ func (h *OpenAIGatewayHandler) Embeddings(c *gin.Context) {
 
 	profitVetoCount := 0
 	failedAccountIDs := make(map[int64]struct{})
+	sameAccountRetryCount := make(map[int64]int)
 	var lastFailoverErr *service.UpstreamFailoverError
 	switchCount := 0
 	maxAccountSwitches := h.maxAccountSwitches
@@ -214,7 +215,9 @@ func (h *OpenAIGatewayHandler) Embeddings(c *gin.Context) {
 					accountReleaseFunc()
 				}
 			}()
-			return h.gatewayService.ForwardEmbeddings(c.Request.Context(), c, account, forwardBody, "")
+			return forwardWithPoolRetries(c, account, sameAccountRetryCount, func(account *service.Account) (*service.OpenAIForwardResult, error) {
+				return h.gatewayService.ForwardEmbeddings(c.Request.Context(), c, account, forwardBody, "")
+			})
 		}()
 
 		forwardDurationMs := time.Since(forwardStart).Milliseconds()

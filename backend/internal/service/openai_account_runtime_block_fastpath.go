@@ -90,6 +90,18 @@ func isOpenAIAccount(account *Account) bool {
 	return account != nil && (account.Platform == PlatformOpenAI || account.Platform == PlatformGrok)
 }
 
+func (a *Account) deferOpenAIPoolCooldown(status int, body []byte) bool {
+	return a != nil && a.poolRetryPending && a.poolRetryableResponse(status, body) && !isOpenAIRequestScopedCapacityShed("", body)
+}
+
+// 只在尚未写回的 failover 分支延后冷却；已输出的流式失败仍立即记录账号状态。
+func (s *OpenAIGatewayService) handleOpenAIFailoverAccountError(ctx context.Context, account *Account, statusCode int, headers http.Header, body []byte, canonicalModel ...string) bool {
+	if account.deferOpenAIPoolCooldown(statusCode, body) {
+		return false
+	}
+	return s.handleOpenAIAccountUpstreamError(ctx, account, statusCode, headers, body, canonicalModel...)
+}
+
 // handleOpenAIAccountUpstreamError expects canonicalModel to be the model used
 // for scheduling after applying account mapping exactly once.
 func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Context, account *Account, statusCode int, headers http.Header, responseBody []byte, canonicalModel ...string) bool {

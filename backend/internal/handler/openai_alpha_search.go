@@ -196,7 +196,9 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 			if accountRelease != nil {
 				defer accountRelease()
 			}
-			return h.gatewayService.ForwardAlphaSearch(c.Request.Context(), c, account, forwardBody)
+			return forwardWithPoolRetries(c, account, sameAccountRetryCount, func(account *service.Account) (*service.OpenAIForwardResult, error) {
+				return h.gatewayService.ForwardAlphaSearch(c.Request.Context(), c, account, forwardBody)
+			})
 		}()
 		service.SetOpsLatencyMs(c, service.OpsResponseLatencyMsKey, time.Since(forwardStart).Milliseconds())
 

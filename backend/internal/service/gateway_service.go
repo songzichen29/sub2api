@@ -797,6 +797,29 @@ const (
 
 type GatewayFailureReason string
 
+// poolRetryableResponse 只允许按状态码重放可恢复的上游故障。普通 401/403
+// 仍由池配置决定，明确失效的凭据和请求本身的错误不应反复发送。
+func (a *Account) poolRetryableResponse(status int, body []byte) bool {
+	if a == nil || !a.IsPoolMode() || !a.IsPoolModeRetryableStatus(status) || status == http.StatusRequestEntityTooLarge {
+		return false
+	}
+	if status == http.StatusUnauthorized && (unauthorizedRequiresCredentialHandling(a, body) || isOpenAICompatibleModelNotFoundBody(body)) {
+		return false
+	}
+	if isUpstreamModelNotFoundError(status, body) || isOpenAIUpstreamAccessStateError("", body) {
+		return false
+	}
+	code := firstNonEmpty(openAIStreamFailedEventErrorCode(body), strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "code").String())))
+	switch code {
+	case "model_not_found", "invalid_api_key", "api_key_disabled", "invalid_token", "access_token_invalid", "token_revoked", "token_invalidated", "invalid_credentials", "credential_invalid":
+		return false
+	}
+	if status == http.StatusBadRequest || status == http.StatusUnprocessableEntity {
+		return gjson.GetBytes(body, "error.type").String() != "invalid_request_error" && !isOpenAICompatibleModelNotFoundBody(body)
+	}
+	return true
+}
+
 // UpstreamFailoverError indicates an upstream or credential error that may
 // trigger account failover. Additive metadata keeps existing composite literals
 // source-compatible and preserves their legacy retry-next-account behavior.
@@ -806,6 +829,7 @@ type UpstreamFailoverError struct {
 	ResponseHeaders          http.Header   // 上游响应头，用于透传 cf-ray/cf-mitigated/content-type 等诊断信息
 	ForceCacheBilling        bool          // Antigravity 粘性会话切换时设为 true
 	RetryableOnSameAccount   bool          // 临时性错误（如 Google 间歇性 400、空响应），应在同一账号上重试 N 次再切换
+	PoolModeHandled          bool          // 已按池模式预算处理，不再通过单账号 503 退避重置失败列表。
 	SameAccountRetryDelay    time.Duration // 同账号重试的最小间隔；零值使用 handler 默认值
 	UpstreamRetryAfter       time.Duration // 上游原始 Retry-After 建议时长（未截断），用于决策与可观测日志
 	SameAccountRetryDeadline time.Time     // 同账号重试截止时间；零值表示仅受 retryLimit 限制

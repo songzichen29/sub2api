@@ -621,7 +621,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					service.WithForwardGeminiSession(derefGroupID(apiKey.GroupID), sessionKey),
 				)
 			} else {
-				result, err = h.geminiCompatService.Forward(requestCtx, c, account, body)
+				result, err = forwardWithPoolRetries(c, account, fs.SameAccountRetryCount, func(account *service.Account) (*service.ForwardResult, error) {
+					return h.geminiCompatService.Forward(requestCtx, c, account, body)
+				})
 			}
 			if accountReleaseFunc != nil {
 				accountReleaseFunc()
@@ -1192,7 +1194,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				if h.geminiCompatService == nil {
 					err = errors.New("gemini compatibility service is not configured")
 				} else {
-					result, err = h.geminiCompatService.Forward(requestCtx, c, account, attemptBody)
+					result, err = forwardWithPoolRetries(c, account, fs.SameAccountRetryCount, func(account *service.Account) (*service.ForwardResult, error) {
+						return h.geminiCompatService.Forward(requestCtx, c, account, attemptBody)
+					})
 				}
 			} else if canCrossFamilyDispatch && compositePoolAccountDelegatesToOpenAI(account) {
 				// 纯 OpenAI 族账号（无 Anthropic 协议能力）在池激活或跨组切入 composite 时委派 OpenAI 网关的
@@ -1200,15 +1204,30 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				// failover 错误信封都由该链完成，错误信封已是 Anthropic 风格，不再二次包装。
 				// promptCacheKey 传 ""（内部按 cache_control / metadata 会话种子兜底）；
 				// defaultMappedModel 与 OpenAI handler Messages 路径同源。
-				openAIResult, delegateErr := h.openAIGatewayService.ForwardAsAnthropic(
-					requestCtx, c, account, attemptBody, "",
-					strings.TrimSpace(resolveOpenAIMessagesDispatchMappedModel(c, schedAPIKey, reqModel)))
+				openAIResult, delegateErr := forwardWithPoolRetries(c, account, fs.SameAccountRetryCount, func(account *service.Account) (*service.OpenAIForwardResult, error) {
+					return h.openAIGatewayService.ForwardAsAnthropic(
+						requestCtx, c, account, attemptBody, "",
+						strings.TrimSpace(resolveOpenAIMessagesDispatchMappedModel(c, schedAPIKey, reqModel)))
+				})
 				delegated = true
 				delegatedResult = openAIResult
 				result = adaptOpenAIForwardResultToForwardResult(openAIResult)
 				err = delegateErr
 			} else {
-				result, err = h.gatewayService.Forward(requestCtx, c, account, attemptParsedReq)
+				// Forward 会原地改写模型和 body，重试从原始内容派生，计费使用最终接受的版本。
+				original := attemptParsedReq
+				result, err = forwardWithPoolRetries(c, account, fs.SameAccountRetryCount, func(account *service.Account) (*service.ForwardResult, error) {
+					if account.IsPoolMode() {
+						parsed, cloneErr := original.CloneForBody(attemptBody)
+						if cloneErr != nil {
+							return nil, cloneErr
+						}
+						parsed.OnUpstreamAccepted = queueRelease
+						attemptParsedReq = parsed
+						c.Set("parsed_request", parsed)
+					}
+					return h.gatewayService.Forward(requestCtx, c, account, attemptParsedReq)
+				})
 			}
 
 			// 兜底释放串行锁（正常情况已通过回调提前释放）

@@ -186,11 +186,12 @@ func (s *GatewayService) ForwardAsChatCompletions(
 		upstreamMsg = sanitizeUpstreamErrorMessage(upstreamMsg)
 
 		// Apply account policies even for statuses outside the default failover list.
+		poolRetry := account.poolRetryableResponse(resp.StatusCode, respBody)
 		shouldDisable := false
-		if s.rateLimitService != nil {
+		if s.rateLimitService != nil && !(account.poolRetryPending && poolRetry) {
 			shouldDisable = s.rateLimitService.HandleUpstreamError(ctx, account, resp.StatusCode, resp.Header, respBody, mappedModel)
 		}
-		if shouldDisable || s.shouldFailoverUpstreamError(resp.StatusCode) {
+		if shouldDisable || poolRetry || s.shouldFailoverUpstreamError(resp.StatusCode) {
 			appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 				ProxyID:            opsUpstreamProxyID(account),
 				ProxyName:          opsUpstreamProxyName(account),
@@ -206,7 +207,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 			return nil, &UpstreamFailoverError{
 				StatusCode:             resp.StatusCode,
 				ResponseBody:           respBody,
-				RetryableOnSameAccount: !shouldDisable && account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
+				RetryableOnSameAccount: !shouldDisable && poolRetry,
 			}
 		}
 

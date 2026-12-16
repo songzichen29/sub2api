@@ -899,7 +899,7 @@ func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Contex
 	if resp.StatusCode >= 400 {
 		respBody := s.readUpstreamErrorBody(resp)
 		// 统一错误策略：自定义错误码 + 临时不可调度
-		if s.rateLimitService != nil {
+		if s.rateLimitService != nil || account.IsPoolMode() {
 			policy := s.finalErrorPolicy(ctx, account, resp.StatusCode, respBody, mappedModel, checkedPolicy)
 			switch policy {
 			case ErrorPolicySkipped:
@@ -1468,7 +1468,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 		}
 
 		// 统一错误策略：自定义错误码 + 临时不可调度
-		if s.rateLimitService != nil {
+		if s.rateLimitService != nil || account.IsPoolMode() {
 			policy := s.finalErrorPolicy(ctx, account, resp.StatusCode, respBody, mappedModel, checkedPolicy)
 			switch policy {
 			case ErrorPolicySkipped:
@@ -1650,12 +1650,12 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 }
 
 // checkErrorPolicyInLoop 在重试循环内对上游错误响应检查错误策略，resp 已重建可直接使用。
-// checked 为 nil 表示未检查（非错误响应或未配置限流服务）；否则指向检查结果，
+// 池模式的中间失败跳过冷却和 Gemini 通用重试，统一交给 handler；
 // 非 ErrorPolicyNone 时调用者应 break 并由循环外的错误处理复用该结果。
 func (s *GeminiMessagesCompatService) checkErrorPolicyInLoop(
 	ctx context.Context, account *Account, resp *http.Response, mappedModel string,
 ) (checked *ErrorPolicyResult, rebuilt *http.Response) {
-	if resp.StatusCode < 400 || s.rateLimitService == nil {
+	if resp.StatusCode < 400 || (s.rateLimitService == nil && !account.IsPoolMode()) {
 		return nil, resp
 	}
 	body := s.readUpstreamErrorBody(resp)
@@ -1665,19 +1665,22 @@ func (s *GeminiMessagesCompatService) checkErrorPolicyInLoop(
 		Header:     resp.Header.Clone(),
 		Body:       io.NopCloser(bytes.NewReader(body)),
 	}
-	policy := s.rateLimitService.CheckErrorPolicy(ctx, account, resp.StatusCode, body, mappedModel)
+	policy := s.finalErrorPolicy(ctx, account, resp.StatusCode, body, mappedModel, nil)
 	return &policy, rebuilt
 }
 
 // finalErrorPolicy 返回循环外处理最终上游错误响应时使用的错误策略。每个上游响应只检查一次：
 // 错误策略检查会触发临时不可调度规则，并据账号上已记录的 401 暂停把 401 升级为 error。
 // checked 非 nil 时它就是重试循环内对同一响应的检查结果，直接复用；否则在此检查。
-// 调用方保证 s.rateLimitService 非 nil。
+// 没有预检结果时由已配置的限流服务检查。
 func (s *GeminiMessagesCompatService) finalErrorPolicy(
 	ctx context.Context, account *Account, statusCode int, body []byte, mappedModel string, checked *ErrorPolicyResult,
 ) ErrorPolicyResult {
 	if checked != nil {
 		return *checked
+	}
+	if s.rateLimitService == nil || (account.poolRetryPending && account.poolRetryableResponse(statusCode, body)) {
+		return ErrorPolicySkipped
 	}
 	return s.rateLimitService.CheckErrorPolicy(ctx, account, statusCode, body, mappedModel)
 }
@@ -1745,7 +1748,7 @@ func (s *GeminiMessagesCompatService) shouldFailoverGeminiUpstreamError(statusCo
 // （池模式账号按 pool_mode_retry_count 先同账号重试）；返回 nil 表示状态码不可 failover，
 // 由调用方决定客户端写出。Skipped 只豁免账号状态标记，不豁免换号，与 OpenAI 网关路径一致。
 func (s *GeminiMessagesCompatService) skippedErrorPolicyFailoverError(c *gin.Context, account *Account, statusCode int, respBody []byte, upstreamRequestID string) *UpstreamFailoverError {
-	if !s.shouldFailoverGeminiUpstreamError(statusCode) {
+	if !s.shouldFailoverGeminiUpstreamError(statusCode) && !account.poolRetryableResponse(statusCode, respBody) {
 		return nil
 	}
 	upstreamMsg := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(respBody)))
@@ -1765,7 +1768,7 @@ func (s *GeminiMessagesCompatService) skippedErrorPolicyFailoverError(c *gin.Con
 	return &UpstreamFailoverError{
 		StatusCode:             statusCode,
 		ResponseBody:           respBody,
-		RetryableOnSameAccount: account.IsPoolMode() && account.IsPoolModeRetryableStatus(statusCode),
+		RetryableOnSameAccount: account.poolRetryableResponse(statusCode, respBody),
 	}
 }
 
@@ -1775,7 +1778,7 @@ func (s *GeminiMessagesCompatService) skippedErrorPolicyFailoverError(c *gin.Con
 // 因此可重试的错误标为请求级瞬时故障：重试用尽也不临时封禁本账号。可重试时每次尝试登记一条 retry 事件，
 // 重试成功的请求在 ops 记为恢复。
 func (s *GeminiMessagesCompatService) boundCacheUpstreamPassthroughError(c *gin.Context, account *Account, statusCode int, respBody []byte, upstreamRequestID string) *UpstreamFailoverError {
-	retryable := account.IsPoolMode() && account.IsPoolModeRetryableStatus(statusCode)
+	retryable := account.poolRetryableResponse(statusCode, respBody)
 	if retryable {
 		appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 			ProxyID:            opsUpstreamProxyID(account),

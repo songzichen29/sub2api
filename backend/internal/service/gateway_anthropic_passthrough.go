@@ -204,9 +204,8 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 				}(),
 			})
 			return nil, &UpstreamFailoverError{
-				StatusCode:             resp.StatusCode,
-				ResponseBody:           respBody,
-				RetryableOnSameAccount: account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
+				StatusCode:   resp.StatusCode,
+				ResponseBody: respBody,
 			}
 		}
 		return s.handleRetryExhaustedError(ctx, resp, c, account, input.RequestModel)
@@ -242,7 +241,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 		return nil, &UpstreamFailoverError{
 			StatusCode:             resp.StatusCode,
 			ResponseBody:           respBody,
-			RetryableOnSameAccount: account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
+			RetryableOnSameAccount: account.poolRetryableResponse(resp.StatusCode, respBody),
 		}
 	}
 
@@ -791,7 +790,7 @@ func invalidNonStreamingJSONFailoverError(
 	if account != nil {
 		accountID = account.ID
 		accountName = account.Name
-		retryableOnSameAccount = account.IsPoolMode() && account.IsPoolModeRetryableStatus(statusCode)
+		retryableOnSameAccount = account.poolRetryableResponse(statusCode, body)
 	}
 
 	logger.LegacyPrintf(
@@ -804,7 +803,7 @@ func invalidNonStreamingJSONFailoverError(
 		parseErr,
 	)
 
-	if rateLimitService != nil && account != nil {
+	if rateLimitService != nil && account != nil && !(account.poolRetryPending && retryableOnSameAccount) {
 		if len(requestedModel) > 0 {
 			rateLimitService.HandleUpstreamError(ctx, account, statusCode, resp.Header, body, requestedModel[0])
 		} else {

@@ -429,7 +429,12 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			if endpoint.IsSeedance() {
 				return h.gatewayService.ForwardSeedance(requestCtx, c, account, endpoint, requestID, body)
 			}
-			return h.gatewayService.ForwardGrokMedia(requestCtx, c, account, endpoint, requestID, body, contentType)
+			if endpoint.IsVideoLookupRequest() {
+				return h.gatewayService.ForwardGrokMedia(requestCtx, c, account, endpoint, requestID, body, contentType)
+			}
+			return forwardWithPoolRetries(c, account, sameAccountRetryCount, func(account *service.Account) (*service.OpenAIForwardResult, error) {
+				return h.gatewayService.ForwardGrokMedia(requestCtx, c, account, endpoint, requestID, body, contentType)
+			})
 		}()
 
 		forwardDurationMs := time.Since(forwardStart).Milliseconds()

@@ -298,7 +298,7 @@ func (s *OpenAIGatewayService) shouldFailoverOpenAIUpstreamResponse(account *Acc
 		isOpenAICompatibleModelNotFound400(upstreamBody) {
 		return true
 	}
-	if s.shouldFailoverUpstreamError(statusCode) {
+	if s.shouldFailoverUpstreamError(statusCode) || (statusCode != http.StatusBadRequest && account.poolRetryableResponse(statusCode, upstreamBody)) {
 		return true
 	}
 	return isOpenAITransientProcessingError(statusCode, upstreamMsg, upstreamBody)
@@ -546,10 +546,7 @@ func (s *OpenAIGatewayService) readUpstreamErrorBody(resp *http.Response) []byte
 }
 
 func (s *OpenAIGatewayService) handleFailoverSideEffects(ctx context.Context, resp *http.Response, account *Account, responseBody []byte, canonicalModel ...string) bool {
-	if len(canonicalModel) > 0 {
-		return s.handleOpenAIAccountUpstreamError(ctx, account, resp.StatusCode, resp.Header, responseBody, canonicalModel[0])
-	}
-	return s.handleOpenAIAccountUpstreamError(ctx, account, resp.StatusCode, resp.Header, responseBody)
+	return s.handleOpenAIFailoverAccountError(ctx, account, resp.StatusCode, resp.Header, responseBody, canonicalModel...)
 }
 
 func (s *OpenAIGatewayService) handleErrorResponse(

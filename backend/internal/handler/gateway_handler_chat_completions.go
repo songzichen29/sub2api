@@ -452,7 +452,9 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				}
 				return
 			}
-			result, err = h.geminiCompatService.ForwardAsChatCompletions(attemptCtx, c, account, forwardBody)
+			result, err = forwardWithPoolRetries(c, account, fs.SameAccountRetryCount, func(account *service.Account) (*service.ForwardResult, error) {
+				return h.geminiCompatService.ForwardAsChatCompletions(attemptCtx, c, account, forwardBody)
+			})
 		} else if shouldUseAntigravityCompat(account) {
 			if h.antigravityGatewayService == nil {
 				h.chatCompletionsErrorResponse(c, http.StatusBadGateway, "upstream_error", "Antigravity compatibility service is not configured")
@@ -468,14 +470,18 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			//（零转换，adaptive 账号由该链直转供应商原生 CC 端点），响应写回与
 			// failover 错误信封都由该链完成，错误信封已是 OpenAI CC 风格，不再二次
 			// 包装。defaultMappedModel 传 ""，与 OpenAI handler CC 路径一致。
-			openAIResult, delegateErr := h.openAIGatewayService.ForwardAsChatCompletions(
-				attemptCtx, c, account, forwardBody, poolPromptCacheKey, "")
+			openAIResult, delegateErr := forwardWithPoolRetries(c, account, fs.SameAccountRetryCount, func(account *service.Account) (*service.OpenAIForwardResult, error) {
+				return h.openAIGatewayService.ForwardAsChatCompletions(
+					attemptCtx, c, account, forwardBody, poolPromptCacheKey, "")
+			})
 			delegated = true
 			delegatedResult = openAIResult
 			result = adaptOpenAIForwardResultToForwardResult(openAIResult)
 			err = delegateErr
 		} else {
-			result, err = h.gatewayService.ForwardAsChatCompletions(attemptCtx, c, account, forwardBody, parsedReq)
+			result, err = forwardWithPoolRetries(c, account, fs.SameAccountRetryCount, func(account *service.Account) (*service.ForwardResult, error) {
+				return h.gatewayService.ForwardAsChatCompletions(attemptCtx, c, account, forwardBody, parsedReq)
+			})
 		}
 
 		if accountReleaseFunc != nil {

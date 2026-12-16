@@ -32,6 +32,7 @@ type Account struct {
 	Extra                   map[string]any
 	ProxyID                 *int64
 	proxyLeased             bool
+	poolRetryPending        bool // 仅本次转发快照：下次同账号尝试仍有预算
 	ProxyFallbackOriginID   *int64
 	ProxyFallbackOriginName *string // 仅展示用
 	Concurrency             int
@@ -1389,6 +1390,13 @@ func (a *Account) IsCustomErrorCodesEnabled() bool {
 		}
 	}
 	return false
+}
+
+// WithPendingPoolRetry 将重试预算限定在单次转发，不能写入调度器共享的账号快照。
+func (a *Account) WithPendingPoolRetry() *Account {
+	attempt := *a
+	attempt.poolRetryPending = true
+	return &attempt
 }
 
 // IsPoolMode 检查 API Key 账号是否启用池模式。

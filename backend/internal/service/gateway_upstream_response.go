@@ -414,17 +414,18 @@ func (s *GatewayService) handleErrorResponse(ctx context.Context, resp *http.Res
 		Detail:             upstreamDetail,
 	})
 
-	// 处理上游错误，标记账号状态
+	// 自定义池状态码也必须在写出客户端错误前交回故障转移循环。
+	poolRetry := account.poolRetryableResponse(resp.StatusCode, body) && !isBedrockContentFilterError(resp.StatusCode, body)
 	shouldDisable := false
-	if s.rateLimitService != nil {
+	if s.rateLimitService != nil && !(account.poolRetryPending && poolRetry) {
 		if len(requestedModel) > 0 {
 			shouldDisable = s.rateLimitService.HandleUpstreamError(ctx, account, resp.StatusCode, resp.Header, body, requestedModel[0])
 		} else {
 			shouldDisable = s.rateLimitService.HandleUpstreamError(ctx, account, resp.StatusCode, resp.Header, body)
 		}
 	}
-	if shouldDisable {
-		return nil, &UpstreamFailoverError{StatusCode: resp.StatusCode, ResponseBody: body}
+	if shouldDisable || poolRetry {
+		return nil, &UpstreamFailoverError{StatusCode: resp.StatusCode, ResponseBody: body, RetryableOnSameAccount: poolRetry && !shouldDisable}
 	}
 
 	MarkResponseCommitted(c)
@@ -554,6 +555,9 @@ func (s *GatewayService) handleRetryExhaustedSideEffects(ctx context.Context, re
 
 func (s *GatewayService) handleFailoverSideEffects(ctx context.Context, resp *http.Response, account *Account, requestedModel ...string) {
 	body, _ := s.readUpstreamErrorBody(resp)
+	if account.poolRetryPending && account.poolRetryableResponse(resp.StatusCode, body) {
+		return
+	}
 	if len(requestedModel) > 0 {
 		s.rateLimitService.HandleUpstreamError(ctx, account, resp.StatusCode, resp.Header, body, requestedModel[0])
 		return

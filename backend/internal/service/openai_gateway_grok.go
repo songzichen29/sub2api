@@ -2053,6 +2053,10 @@ func (s *OpenAIGatewayService) handleGrokAccountUpstreamError(ctx context.Contex
 		}
 	}
 
+	// 保留每次请求的配额快照，只延后池模式下可重试的 403 暂停规则。
+	if statusCode == http.StatusForbidden && account.poolRetryPending && grokRetryableOnSameAccount(account, statusCode, responseBody) {
+		return
+	}
 	if statusCode == http.StatusForbidden && s.applyGrokForbiddenPolicy(ctx, account, responseBody) {
 		return
 	}

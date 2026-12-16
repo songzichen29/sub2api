@@ -1989,7 +1989,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 				respBody,
 				upstreamMsg,
 				shouldDisable,
-				!shouldDisable && account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
+				!shouldDisable && account.poolRetryableResponse(resp.StatusCode, respBody),
 			)
 		}
 		return s.handleOpenAIImagesErrorResponse(upstreamCtx, resp, c, account, upstreamModel)
@@ -2170,7 +2170,7 @@ func (s *OpenAIGatewayService) handleOpenAIImagesOAuthResponseError(
 			return err
 		}
 		responseBody := []byte(fmt.Sprintf(`{"error":{"type":"upstream_error","code":%q,"message":%q}}`, code, message))
-		shouldDisable := s.handleOpenAIAccountUpstreamError(ctx, account, statusCode, headers, responseBody, requestedModel)
+		shouldDisable := s.handleOpenAIFailoverAccountError(ctx, account, statusCode, headers, responseBody, requestedModel)
 		return s.newOpenAIAccountFailoverError(
 			account,
 			statusCode,
@@ -2178,7 +2178,7 @@ func (s *OpenAIGatewayService) handleOpenAIImagesOAuthResponseError(
 			responseBody,
 			message,
 			shouldDisable,
-			!shouldDisable && account.IsPoolMode() && account.IsPoolModeRetryableStatus(statusCode),
+			!shouldDisable && account.poolRetryableResponse(statusCode, responseBody),
 		)
 	}
 	var upstreamErr *OpenAIImagesUpstreamError
@@ -2243,7 +2243,7 @@ func (s *OpenAIGatewayService) handleOpenAIImagesOAuthResponseError(
 	if !retryable || responseWritten {
 		return err
 	}
-	shouldDisable := s.handleOpenAIAccountUpstreamError(ctx, account, upstreamErr.StatusCode, headers, responseBody, requestedModel)
+	shouldDisable := s.handleOpenAIFailoverAccountError(ctx, account, upstreamErr.StatusCode, headers, responseBody, requestedModel)
 	return s.newOpenAIAccountFailoverError(
 		account,
 		upstreamErr.StatusCode,
@@ -2251,6 +2251,6 @@ func (s *OpenAIGatewayService) handleOpenAIImagesOAuthResponseError(
 		responseBody,
 		upstreamErr.clientMessage(),
 		shouldDisable,
-		!shouldDisable && account.IsPoolMode() && account.IsPoolModeRetryableStatus(upstreamErr.StatusCode),
+		!shouldDisable && account.poolRetryableResponse(upstreamErr.StatusCode, responseBody),
 	)
 }

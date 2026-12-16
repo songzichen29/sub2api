@@ -75,31 +75,13 @@ func newOpenAIResponsesFailoverTestHandler(t *testing.T, upstream service.HTTPUp
 			Credentials: map[string]any{"access_token": "token-2"},
 		},
 	}
-	accountRepo := openAIImagesFailoverAccountRepo{accounts: accounts}
+	return newOpenAIResponsesTestHandlerWithRepo(t, upstream, openAIImagesFailoverAccountRepo{accounts: accounts}, nil)
+}
+
+func newOpenAIResponsesTestHandlerWithRepo(t *testing.T, upstream service.HTTPUpstream, accountRepo service.AccountRepository, limits *service.RateLimitService) *OpenAIGatewayHandler {
+	t.Helper()
 	cfg := &config.Config{RunMode: config.RunModeSimple}
-	gatewayService := service.NewOpenAIGatewayService(
-		accountRepo,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		cfg,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		upstream,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-	)
+	gatewayService := service.NewOpenAIGatewayService(accountRepo, nil, nil, nil, nil, cfg, upstream, limits)
 	billingService := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billingService.Stop)
 	concurrencyService := service.NewConcurrencyService(nil)
