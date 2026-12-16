@@ -46,6 +46,16 @@ type apiKeySecretRepository interface {
 	CredentialMatches(context.Context, int64, string) (bool, error)
 }
 
+func (s *APIKeyService) AccessSecret(ctx context.Context, id, userID int64, original string) (string, error) {
+	repo, ok := s.apiKeyRepo.(interface {
+		AccessSecret(context.Context, int64, int64, string) (string, error)
+	})
+	if !ok {
+		return "", infraerrors.ServiceUnavailable("API_KEY_SECRET_UNAVAILABLE", "API key retrieval is unavailable")
+	}
+	return repo.AccessSecret(ctx, id, userID, original)
+}
+
 func (s *APIKeyService) Regenerate(ctx context.Context, id, userID int64) (*APIKey, error) {
 	key, err := s.apiKeyRepo.GetByID(ctx, id)
 	if err != nil {
@@ -95,7 +105,7 @@ func (s *APIKeyService) validateCachedCredential(ctx context.Context, id int64, 
 	return nil
 }
 
-// 新密钥只在创建或轮换时返回。旧版未轮换的密钥继续沿用原有展示约定。
+// 未轮换的历史明文与摘要共存；列表统一使用 MaskAPIKey。
 func IsStoredDigest(key string) bool { return strings.HasPrefix(key, apiKeyDigestPrefix) }
 
 func DisplayAPIKey(key string) string {

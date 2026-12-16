@@ -79,7 +79,7 @@ var ProviderSet = wire.NewSet(
 	NewQQBotRepository,
 	NewUserRepository,
 	NewMCPOAuthRepository,
-	NewAPIKeyRepository,
+	ProvideAPIKeyRepository,
 	NewGroupRepository,
 	NewAdminGroupRepository,
 	NewCompositeModelRouteRepository,

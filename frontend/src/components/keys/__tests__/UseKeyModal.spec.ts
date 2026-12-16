@@ -38,6 +38,23 @@ describe('UseKeyModal', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     saveAsMock.mockClear()
+    copyToClipboardMock.mockClear()
+  })
+
+  it('masks the configuration preview but copies a usable configuration', async () => {
+    const wrapper = mount(UseKeyModal, {
+      props: {
+        show: true, apiKey: 'sk-real-copy-only-value', previewKey: 'sk-rea...alue',
+        baseUrl: 'https://example.com', platform: 'anthropic'
+      },
+      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } }
+    })
+    expect(wrapper.text()).toContain('sk-rea...alue')
+    expect(wrapper.html()).not.toContain('sk-real-copy-only-value')
+    const copy = wrapper.findAll('button').find(button => button.text() === 'keys.useKeyModal.copy')
+    await copy!.trigger('click')
+    expect(copyToClipboardMock).toHaveBeenCalledWith(expect.stringContaining('sk-real-copy-only-value'), 'keys.copied')
+    wrapper.unmount()
   })
 
   it('shows only Claude Code for Claude Code-only groups', async () => {

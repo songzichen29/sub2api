@@ -25,6 +25,8 @@ const (
 	FieldUserID = "user_id"
 	// FieldKey holds the string denoting the key field in the database.
 	FieldKey = "key"
+	// FieldSecretCiphertext holds the string denoting the secret_ciphertext field in the database.
+	FieldSecretCiphertext = "secret_ciphertext"
 	// FieldName holds the string denoting the name field in the database.
 	FieldName = "name"
 	// FieldGroupID holds the string denoting the group_id field in the database.
@@ -106,6 +108,7 @@ var Columns = []string{
 	FieldDeletedAt,
 	FieldUserID,
 	FieldKey,
+	FieldSecretCiphertext,
 	FieldName,
 	FieldGroupID,
 	FieldSubscriptionID,
@@ -155,6 +158,8 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// KeyValidator is a validator for the "key" field. It is called by the builders before save.
 	KeyValidator func(string) error
+	// SecretCiphertextValidator is a validator for the "secret_ciphertext" field. It is called by the builders before save.
+	SecretCiphertextValidator func(string) error
 	// NameValidator is a validator for the "name" field. It is called by the builders before save.
 	NameValidator func(string) error
 	// DefaultStatus holds the default value on creation for the "status" field.
@@ -210,6 +215,11 @@ func ByUserID(opts ...sql.OrderTermOption) OrderOption {
 // ByKey orders the results by the key field.
 func ByKey(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldKey, opts...).ToFunc()
+}
+
+// BySecretCiphertext orders the results by the secret_ciphertext field.
+func BySecretCiphertext(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSecretCiphertext, opts...).ToFunc()
 }
 
 // ByName orders the results by the name field.

@@ -146,6 +146,12 @@ func TestPromptAuditMutationAuditRoutesHaveStableActionsAndOmitBodies(t *testing
 	}
 }
 
+func TestAPIKeyAuditOmitsCredentialBodies(t *testing.T) {
+	for _, route := range []string{"POST /api/v1/keys", "POST /api/v1/keys/:id/secret"} {
+		require.Contains(t, auditBodyOmittedRoutes, route)
+	}
+}
+
 func TestPasskeyLoginAuditUsesCanonicalLoginActionAndOmitsCredentialBody(t *testing.T) {
 	route := "POST /api/v1/auth/passkey/login/finish"
 	require.Equal(t, service.AuditActionLogin, auditActionOverrides[route])

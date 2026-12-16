@@ -232,15 +232,23 @@ func (s *AccountMetricRecoveryService) GetStatuses(ctx context.Context, ids []in
 	}
 	available := s.ops != nil && s.ops.IsMonitoringEnabled(ctx)
 	var metrics map[int64]*AccountMetricSnapshot
+	var recent map[int64][]AccountRecentRequest
 	if available {
 		metrics, err = s.repo.GetAccountMetricSnapshots(ctx, ids, now.UTC().Add(-accountMetricRollingWindow), now.UTC())
 		if err != nil {
 			return nil, err
 		}
+		recent, err = s.repo.GetAccountRecentRequests(ctx, ids, now.UTC())
+		if err != nil {
+			slog.WarnContext(ctx, "account_request_history_failed", "accounts", len(ids), "error", err)
+		}
 	}
 	result := make(map[int64]*AccountPerformanceStatus, len(ids))
 	for _, id := range ids {
-		result[id] = &AccountPerformanceStatus{Monitor: monitors[id], MetricsAvailable: available, Metrics: metrics[id]}
+		result[id] = &AccountPerformanceStatus{
+			Monitor: monitors[id], MetricsAvailable: available, Metrics: metrics[id],
+			RecentRequests: recent[id], RecentRequestsUnavailable: err != nil,
+		}
 	}
 	return result, nil
 }

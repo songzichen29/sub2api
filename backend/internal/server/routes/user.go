@@ -99,6 +99,7 @@ func RegisterUserRoutes(
 			keys.GET("/:id", h.APIKey.GetByID)
 			keys.POST("", h.APIKey.Create)
 			keys.POST("/:id/regenerate", panelRateLimiter.Heavy(), h.APIKey.Regenerate)
+			keys.POST("/:id/secret", panelRateLimiter.Heavy(), h.APIKey.AccessSecret)
 			keys.PUT("/:id", h.APIKey.Update)
 			keys.DELETE("/:id", h.APIKey.Delete)
 		}

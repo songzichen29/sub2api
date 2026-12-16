@@ -80,6 +80,11 @@ func Key(v string) predicate.APIKey {
 	return predicate.APIKey(sql.FieldEQ(FieldKey, v))
 }
 
+// SecretCiphertext applies equality check predicate on the "secret_ciphertext" field. It's identical to SecretCiphertextEQ.
+func SecretCiphertext(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldEQ(FieldSecretCiphertext, v))
+}
+
 // Name applies equality check predicate on the "name" field. It's identical to NameEQ.
 func Name(v string) predicate.APIKey {
 	return predicate.APIKey(sql.FieldEQ(FieldName, v))
@@ -388,6 +393,81 @@ func KeyEqualFold(v string) predicate.APIKey {
 // KeyContainsFold applies the ContainsFold predicate on the "key" field.
 func KeyContainsFold(v string) predicate.APIKey {
 	return predicate.APIKey(sql.FieldContainsFold(FieldKey, v))
+}
+
+// SecretCiphertextEQ applies the EQ predicate on the "secret_ciphertext" field.
+func SecretCiphertextEQ(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldEQ(FieldSecretCiphertext, v))
+}
+
+// SecretCiphertextNEQ applies the NEQ predicate on the "secret_ciphertext" field.
+func SecretCiphertextNEQ(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldNEQ(FieldSecretCiphertext, v))
+}
+
+// SecretCiphertextIn applies the In predicate on the "secret_ciphertext" field.
+func SecretCiphertextIn(vs ...string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldIn(FieldSecretCiphertext, vs...))
+}
+
+// SecretCiphertextNotIn applies the NotIn predicate on the "secret_ciphertext" field.
+func SecretCiphertextNotIn(vs ...string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldNotIn(FieldSecretCiphertext, vs...))
+}
+
+// SecretCiphertextGT applies the GT predicate on the "secret_ciphertext" field.
+func SecretCiphertextGT(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldGT(FieldSecretCiphertext, v))
+}
+
+// SecretCiphertextGTE applies the GTE predicate on the "secret_ciphertext" field.
+func SecretCiphertextGTE(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldGTE(FieldSecretCiphertext, v))
+}
+
+// SecretCiphertextLT applies the LT predicate on the "secret_ciphertext" field.
+func SecretCiphertextLT(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldLT(FieldSecretCiphertext, v))
+}
+
+// SecretCiphertextLTE applies the LTE predicate on the "secret_ciphertext" field.
+func SecretCiphertextLTE(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldLTE(FieldSecretCiphertext, v))
+}
+
+// SecretCiphertextContains applies the Contains predicate on the "secret_ciphertext" field.
+func SecretCiphertextContains(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldContains(FieldSecretCiphertext, v))
+}
+
+// SecretCiphertextHasPrefix applies the HasPrefix predicate on the "secret_ciphertext" field.
+func SecretCiphertextHasPrefix(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldHasPrefix(FieldSecretCiphertext, v))
+}
+
+// SecretCiphertextHasSuffix applies the HasSuffix predicate on the "secret_ciphertext" field.
+func SecretCiphertextHasSuffix(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldHasSuffix(FieldSecretCiphertext, v))
+}
+
+// SecretCiphertextIsNil applies the IsNil predicate on the "secret_ciphertext" field.
+func SecretCiphertextIsNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldIsNull(FieldSecretCiphertext))
+}
+
+// SecretCiphertextNotNil applies the NotNil predicate on the "secret_ciphertext" field.
+func SecretCiphertextNotNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldNotNull(FieldSecretCiphertext))
+}
+
+// SecretCiphertextEqualFold applies the EqualFold predicate on the "secret_ciphertext" field.
+func SecretCiphertextEqualFold(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldEqualFold(FieldSecretCiphertext, v))
+}
+
+// SecretCiphertextContainsFold applies the ContainsFold predicate on the "secret_ciphertext" field.
+func SecretCiphertextContainsFold(v string) predicate.APIKey {
+	return predicate.APIKey(sql.FieldContainsFold(FieldSecretCiphertext, v))
 }
 
 // NameEQ applies the EQ predicate on the "name" field.

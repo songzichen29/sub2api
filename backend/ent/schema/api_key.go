@@ -38,6 +38,12 @@ func (APIKey) Fields() []ent.Field {
 			MaxLen(128).
 			NotEmpty().
 			Unique(),
+		field.String("secret_ciphertext").
+			Optional().
+			Nillable().
+			Sensitive().
+			MaxLen(1024).
+			Comment("仅供所有者按需取回的加密副本，鉴权仍使用 key"),
 		field.String("name").
 			MaxLen(100).
 			NotEmpty(),

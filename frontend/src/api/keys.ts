@@ -170,7 +170,13 @@ export async function regenerate(id: number): Promise<ApiKey> {
   return data
 }
 
+export async function accessSecret(id: number, original?: string, signal?: AbortSignal): Promise<string> {
+  const { data } = await apiClient.post<{ key: string }>(`/keys/${id}/secret`, { original }, { signal })
+  return data.key
+}
+
 export const keysAPI = {
+  accessSecret,
   regenerate,
   list,
   getById,

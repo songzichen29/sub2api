@@ -51,7 +51,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	apiKeyRepository := repository.NewAPIKeyRepository(client, db)
+	apiKeyRepository := repository.ProvideAPIKeyRepository(client, db, secretEncryptor, configConfig)
 	userRepository := repository.NewUserRepository(client, db)
 	groupRepository := repository.NewGroupRepository(client, db)
 	userSubscriptionRepository := repository.NewUserSubscriptionRepository(client)

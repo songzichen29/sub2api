@@ -238,9 +238,35 @@ func (h *APIKeyHandler) Create(c *gin.Context) {
 
 func oneTimeKey(c *gin.Context, key *service.APIKey) *dto.APIKeySecret {
 	view := dto.APIKeyFromService(key).Localized(c.GetHeader("Accept-Language"))
-	view.Key = service.MaskAPIKey(key.Key)
-	view.Masked = true
 	return &dto.APIKeySecret{APIKey: *view, Key: key.Key, SecretAvailable: true}
+}
+
+// AccessSecret 仅供已登录的所有者按需取回密钥，不经幂等响应缓存。
+func (h *APIKeyHandler) AccessSecret(c *gin.Context) {
+	apiKeyNoStore(c)
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid key ID")
+		return
+	}
+	var req struct {
+		Original string `json:"original"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request")
+		return
+	}
+	raw, err := h.apiKeyService.AccessSecret(c.Request.Context(), id, subject.UserID, req.Original)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"key": raw})
 }
 
 func apiKeyNoStore(c *gin.Context) {

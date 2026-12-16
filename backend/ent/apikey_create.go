@@ -79,6 +79,20 @@ func (_c *APIKeyCreate) SetKey(v string) *APIKeyCreate {
 	return _c
 }
 
+// SetSecretCiphertext sets the "secret_ciphertext" field.
+func (_c *APIKeyCreate) SetSecretCiphertext(v string) *APIKeyCreate {
+	_c.mutation.SetSecretCiphertext(v)
+	return _c
+}
+
+// SetNillableSecretCiphertext sets the "secret_ciphertext" field if the given value is not nil.
+func (_c *APIKeyCreate) SetNillableSecretCiphertext(v *string) *APIKeyCreate {
+	if v != nil {
+		_c.SetSecretCiphertext(*v)
+	}
+	return _c
+}
+
 // SetName sets the "name" field.
 func (_c *APIKeyCreate) SetName(v string) *APIKeyCreate {
 	_c.mutation.SetName(v)
@@ -483,6 +497,11 @@ func (_c *APIKeyCreate) check() error {
 			return &ValidationError{Name: "key", err: fmt.Errorf(`ent: validator failed for field "APIKey.key": %w`, err)}
 		}
 	}
+	if v, ok := _c.mutation.SecretCiphertext(); ok {
+		if err := apikey.SecretCiphertextValidator(v); err != nil {
+			return &ValidationError{Name: "secret_ciphertext", err: fmt.Errorf(`ent: validator failed for field "APIKey.secret_ciphertext": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "APIKey.name"`)}
 	}
@@ -568,6 +587,10 @@ func (_c *APIKeyCreate) createSpec() (*APIKey, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Key(); ok {
 		_spec.SetField(apikey.FieldKey, field.TypeString, value)
 		_node.Key = value
+	}
+	if value, ok := _c.mutation.SecretCiphertext(); ok {
+		_spec.SetField(apikey.FieldSecretCiphertext, field.TypeString, value)
+		_node.SecretCiphertext = &value
 	}
 	if value, ok := _c.mutation.Name(); ok {
 		_spec.SetField(apikey.FieldName, field.TypeString, value)
@@ -802,6 +825,24 @@ func (u *APIKeyUpsert) SetKey(v string) *APIKeyUpsert {
 // UpdateKey sets the "key" field to the value that was provided on create.
 func (u *APIKeyUpsert) UpdateKey() *APIKeyUpsert {
 	u.SetExcluded(apikey.FieldKey)
+	return u
+}
+
+// SetSecretCiphertext sets the "secret_ciphertext" field.
+func (u *APIKeyUpsert) SetSecretCiphertext(v string) *APIKeyUpsert {
+	u.Set(apikey.FieldSecretCiphertext, v)
+	return u
+}
+
+// UpdateSecretCiphertext sets the "secret_ciphertext" field to the value that was provided on create.
+func (u *APIKeyUpsert) UpdateSecretCiphertext() *APIKeyUpsert {
+	u.SetExcluded(apikey.FieldSecretCiphertext)
+	return u
+}
+
+// ClearSecretCiphertext clears the value of the "secret_ciphertext" field.
+func (u *APIKeyUpsert) ClearSecretCiphertext() *APIKeyUpsert {
+	u.SetNull(apikey.FieldSecretCiphertext)
 	return u
 }
 
@@ -1294,6 +1335,27 @@ func (u *APIKeyUpsertOne) SetKey(v string) *APIKeyUpsertOne {
 func (u *APIKeyUpsertOne) UpdateKey() *APIKeyUpsertOne {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.UpdateKey()
+	})
+}
+
+// SetSecretCiphertext sets the "secret_ciphertext" field.
+func (u *APIKeyUpsertOne) SetSecretCiphertext(v string) *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetSecretCiphertext(v)
+	})
+}
+
+// UpdateSecretCiphertext sets the "secret_ciphertext" field to the value that was provided on create.
+func (u *APIKeyUpsertOne) UpdateSecretCiphertext() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateSecretCiphertext()
+	})
+}
+
+// ClearSecretCiphertext clears the value of the "secret_ciphertext" field.
+func (u *APIKeyUpsertOne) ClearSecretCiphertext() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.ClearSecretCiphertext()
 	})
 }
 
@@ -2016,6 +2078,27 @@ func (u *APIKeyUpsertBulk) SetKey(v string) *APIKeyUpsertBulk {
 func (u *APIKeyUpsertBulk) UpdateKey() *APIKeyUpsertBulk {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.UpdateKey()
+	})
+}
+
+// SetSecretCiphertext sets the "secret_ciphertext" field.
+func (u *APIKeyUpsertBulk) SetSecretCiphertext(v string) *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetSecretCiphertext(v)
+	})
+}
+
+// UpdateSecretCiphertext sets the "secret_ciphertext" field to the value that was provided on create.
+func (u *APIKeyUpsertBulk) UpdateSecretCiphertext() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateSecretCiphertext()
+	})
+}
+
+// ClearSecretCiphertext clears the value of the "secret_ciphertext" field.
+func (u *APIKeyUpsertBulk) ClearSecretCiphertext() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.ClearSecretCiphertext()
 	})
 }
 

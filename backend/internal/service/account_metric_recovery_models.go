@@ -54,9 +54,25 @@ type AccountPerformanceMonitor struct {
 }
 
 type AccountPerformanceStatus struct {
-	Monitor          *AccountPerformanceMonitor `json:"monitor"`
-	MetricsAvailable bool                       `json:"metrics_available"`
-	Metrics          *AccountMetricSnapshot     `json:"metrics,omitempty"`
+	Monitor                   *AccountPerformanceMonitor `json:"monitor"`
+	MetricsAvailable          bool                       `json:"metrics_available"`
+	Metrics                   *AccountMetricSnapshot     `json:"metrics,omitempty"`
+	RecentRequests            []AccountRecentRequest     `json:"recent_requests,omitempty"`
+	RecentRequestsUnavailable bool                       `json:"recent_requests_unavailable,omitempty"`
+}
+
+// 管理列表仅返回诊断元数据，不返回请求体、上游原文或用户凭据。
+type AccountRecentRequest struct {
+	CreatedAt    time.Time `json:"created_at"`
+	RequestID    string    `json:"request_id"`
+	Model        string    `json:"model"`
+	StatusCode   int       `json:"status_code"`
+	DurationMS   *int64    `json:"duration_ms"`
+	FirstTokenMS *int64    `json:"first_token_ms"`
+	InputTokens  *int64    `json:"input_tokens"`
+	OutputTokens *int64    `json:"output_tokens"`
+	Phase        string    `json:"phase,omitempty"`
+	ErrorType    string    `json:"error_type,omitempty"`
 }
 
 // Bind background evidence to the configuration, pause and trial that produced
@@ -89,6 +105,7 @@ type AccountPerformanceAdmissionRepository interface {
 }
 
 type AccountPerformanceRepository interface {
+	GetAccountRecentRequests(ctx context.Context, ids []int64, end time.Time) (map[int64][]AccountRecentRequest, error)
 	GetAccountMetricSnapshots(ctx context.Context, accountIDs []int64, start, end time.Time) (map[int64]*AccountMetricSnapshot, error)
 	GetAccountPerformanceMonitors(ctx context.Context, accountIDs []int64) (map[int64]*AccountPerformanceMonitor, error)
 	AccountMetricRepository

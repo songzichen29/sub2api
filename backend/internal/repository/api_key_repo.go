@@ -25,16 +25,19 @@ import (
 )
 
 type apiKeyRepository struct {
-	client *dbent.Client
-	sql    sqlExecutor
+	client     *dbent.Client
+	sql        sqlExecutor
+	encryptor  service.SecretEncryptor
+	digestOnly bool
 }
 
+// NewAPIKeyRepository 保留不传加密配置的旧构造入口。应用由 ProvideAPIKeyRepository 注入固定加密器。
 func NewAPIKeyRepository(client *dbent.Client, sqlDB *sql.DB) service.APIKeyRepository {
 	return newAPIKeyRepositoryWithSQL(client, sqlDB)
 }
 
 func newAPIKeyRepositoryWithSQL(client *dbent.Client, sqlq sqlExecutor) *apiKeyRepository {
-	return &apiKeyRepository{client: client, sql: sqlq}
+	return &apiKeyRepository{client: client, sql: sqlq, digestOnly: true}
 }
 
 func (r *apiKeyRepository) activeQuery() *dbent.APIKeyQuery {
@@ -43,9 +46,14 @@ func (r *apiKeyRepository) activeQuery() *dbent.APIKeyQuery {
 }
 
 func (r *apiKeyRepository) Create(ctx context.Context, key *service.APIKey) error {
+	ciphertext, err := r.ciphertextForWrite(key.Key)
+	if err != nil {
+		return err
+	}
 	builder := r.client.APIKey.Create().
 		SetUserID(key.UserID).
 		SetKey(service.APIKeyStoredValue(key.Key)).
+		SetNillableSecretCiphertext(ciphertext).
 		SetName(key.Name).
 		SetStatus(key.Status).
 		SetNillableFallbackGroupID(key.FallbackGroupID).
@@ -382,6 +390,7 @@ func (r *apiKeyRepository) Delete(ctx context.Context, id int64) error {
 	affected, err := r.client.APIKey.Update().
 		Where(apikey.IDEQ(id), apikey.DeletedAtIsNil()).
 		SetKey(tombstoneKey).
+		ClearSecretCiphertext().
 		SetDeletedAt(time.Now()).
 		Save(ctx)
 	if err != nil {
@@ -462,6 +471,7 @@ func (r *apiKeyRepository) deleteWithAudit(ctx context.Context, exec *dbent.Clie
 	affected, err := exec.APIKey.Update().
 		Where(apikey.IDEQ(id), apikey.DeletedAtIsNil()).
 		SetKey(tombstoneKey).
+		ClearSecretCiphertext().
 		SetDeletedAt(time.Now()).
 		Save(ctx)
 	if err != nil {

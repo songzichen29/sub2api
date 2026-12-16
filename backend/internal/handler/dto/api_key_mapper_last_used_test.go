@@ -24,6 +24,8 @@ func TestAPIKeyFromService_MapsLastUsedAt(t *testing.T) {
 
 	out := APIKeyFromService(src)
 	require.NotNil(t, out)
+	require.True(t, out.Masked)
+	require.Equal(t, "sk-map...used", out.Key)
 	require.NotNil(t, out.LastUsedAt)
 	require.WithinDuration(t, lastUsed, *out.LastUsedAt, time.Second)
 	require.NotNil(t, out.LastUsedIP)

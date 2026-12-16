@@ -324,6 +324,15 @@
           <template #cell-capacity="{ row }">
             <AccountCapacityCell :account="row" />
           </template>
+          <template #cell-recent_requests="{ row }">
+            <AccountMetricRecoveryCell
+              :key="row.id"
+              :status="metricStatuses[String(row.id)]"
+              :loading="metricLoading"
+              :error="metricError"
+              @configure="metricAccount = { id: row.id, name: row.name }"
+            />
+          </template>
           <template #cell-status="{ row }">
             <div class="flex items-center gap-1.5">
               <AccountStatusIndicator :account="row" @show-temp-unsched="handleShowTempUnsched" />
@@ -452,7 +461,9 @@
           </template>
           <template #cell-last_used_at="{ row, value }">
             <span class="text-sm text-gray-500 dark:text-dark-400">{{ formatRelativeTime(value) }}</span>
-            <AccountMetricRecoveryCell :status="metricStatuses[String(row.id)]" :loading="metricLoading" :error="metricError" class="mt-1" @configure="metricAccount = { id: row.id, name: row.name }" />
+            <button v-if="!isColumnVisible('recent_requests')" type="button" class="block text-xs text-primary-600 dark:text-primary-400" @click="metricAccount = { id: row.id, name: row.name }">
+              {{ t('admin.accounts.metricRecovery.configure') }}
+            </button>
           </template>
           <template #cell-created_at="{ value }">
             <span class="text-sm text-gray-500 dark:text-dark-400">{{ formatDateTime(value) }}</span>
@@ -1236,6 +1247,12 @@ const {
 
 const { statuses: metricStatuses, loading: metricLoading, error: metricError, refresh: refreshMetricRecovery } = useAccountMetricRecoveryList(accounts)
 
+useIntervalFn(() => {
+  if (!autoRefreshEnabled.value && !document.hidden && !metricLoading.value && accounts.value.length && isColumnVisible('recent_requests')) {
+    void refreshMetricRecovery()
+  }
+}, 30_000)
+
 watch(showEdit, (open) => { if (!open) void refreshMetricRecovery() })
 
 const {
@@ -1963,6 +1980,7 @@ const allColumns = computed(() => {
     { key: 'id', label: t('admin.accounts.columns.id'), sortable: true },
     { key: 'platform_type', label: t('admin.accounts.columns.platformType'), sortable: false },
     { key: 'capacity', label: t('admin.accounts.columns.capacity'), sortable: false },
+    { key: 'recent_requests', label: t('admin.accounts.metricRecovery.recent'), sortable: false },
     { key: 'status', label: t('admin.accounts.columns.status'), sortable: true },
     { key: 'schedulable', label: t('admin.accounts.columns.schedulable'), sortable: true },
     { key: 'today_stats', label: t('admin.accounts.columns.todayStats'), sortable: false }

@@ -1557,10 +1557,25 @@ export interface AccountPerformanceMonitor {
   updated_at?: string | null
 }
 
+export interface AccountRecentRequest {
+  created_at: string
+  request_id: string
+  model: string
+  status_code: number
+  duration_ms: number | null
+  first_token_ms: number | null
+  input_tokens: number | null
+  output_tokens: number | null
+  phase?: string
+  error_type?: string
+}
+
 export interface AccountPerformanceStatus {
   monitor: AccountPerformanceMonitor
   metrics_available: boolean
   metrics?: AccountMetricSnapshot | null
+  recent_requests?: AccountRecentRequest[]
+  recent_requests_unavailable?: boolean
 }
 
 export interface AccountPerformanceEvent {

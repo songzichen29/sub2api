@@ -38,13 +38,14 @@ func verifyAccountMetricSnapshotSQL(t *testing.T, db *sql.DB, mysql bool) {
 		// Use ordinary tables like production: MySQL temporary tables cannot be
 		// referenced more than once through a CTE in the same statement.
 		`CREATE TABLE usage_logs (
-		 id BIGINT, output_tokens BIGINT DEFAULT 0, image_input_tokens BIGINT DEFAULT 0,
+		 id BIGINT, model VARCHAR(100), output_tokens BIGINT DEFAULT 0, image_input_tokens BIGINT DEFAULT 0,
 		 stream BOOLEAN DEFAULT TRUE, openai_ws_mode BOOLEAN DEFAULT FALSE,
 		 account_id BIGINT, api_key_id BIGINT, request_id VARCHAR(64), request_type INT,
 		 actual_cost DOUBLE PRECISION, input_tokens BIGINT, cache_creation_tokens BIGINT,
 		 cache_read_tokens BIGINT, first_token_ms BIGINT, duration_ms BIGINT, created_at TIMESTAMP)`,
 		`CREATE TABLE ops_error_logs (
-		 id BIGINT,
+		 id BIGINT, model VARCHAR(100), duration_ms BIGINT, time_to_first_token_ms BIGINT,
+		 error_phase VARCHAR(32), error_type VARCHAR(64),
 		 account_id BIGINT, api_key_id BIGINT, request_id VARCHAR(64), client_request_id VARCHAR(64),
 		 request_type INT, is_count_tokens BOOLEAN, is_business_limited BOOLEAN,
 		 error_owner VARCHAR(32), upstream_status_code INT, status_code INT, created_at TIMESTAMP)`,
@@ -135,4 +136,22 @@ func verifyAccountMetricSnapshotSQL(t *testing.T, db *sql.DB, mysql bool) {
 	require.Zero(t, *batch[19].AverageTTFTMs)
 	require.Zero(t, *batch[19].AverageDurationMs)
 	require.Nil(t, batch[20].SuccessRate)
+
+	for i := 0; i < 12; i++ {
+		_, err = db.ExecContext(ctx, repo.query(`INSERT INTO usage_logs (id,account_id,model,request_id,actual_cost,created_at)
+		VALUES (?,20,'sample','recent',1,?)`), i+100, at.Add(time.Duration(i)*time.Minute))
+		require.NoError(t, err)
+	}
+	_, err = db.ExecContext(ctx, repo.query(`INSERT INTO ops_error_logs (id,account_id,status_code,upstream_status_code,error_phase,request_id,created_at)
+	VALUES (200,20,502,429,'upstream','limited',?)`), at.Add(20*time.Minute))
+	require.NoError(t, err)
+	recent, err := repo.GetAccountRecentRequests(ctx, []int64{19, 20}, start.Add(time.Hour))
+	require.NoError(t, err)
+	require.Len(t, recent[20], 10)
+	require.Equal(t, "limited", recent[20][0].RequestID)
+	require.Equal(t, 429, recent[20][0].StatusCode)
+	require.Equal(t, "sample", recent[20][1].Model)
+	require.Equal(t, at.Add(11*time.Minute), recent[20][1].CreatedAt.UTC())
+	require.NotEmpty(t, recent[19])
+	require.NotContains(t, recent, int64(17))
 }

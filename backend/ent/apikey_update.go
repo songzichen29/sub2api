@@ -86,6 +86,26 @@ func (_u *APIKeyUpdate) SetNillableKey(v *string) *APIKeyUpdate {
 	return _u
 }
 
+// SetSecretCiphertext sets the "secret_ciphertext" field.
+func (_u *APIKeyUpdate) SetSecretCiphertext(v string) *APIKeyUpdate {
+	_u.mutation.SetSecretCiphertext(v)
+	return _u
+}
+
+// SetNillableSecretCiphertext sets the "secret_ciphertext" field if the given value is not nil.
+func (_u *APIKeyUpdate) SetNillableSecretCiphertext(v *string) *APIKeyUpdate {
+	if v != nil {
+		_u.SetSecretCiphertext(*v)
+	}
+	return _u
+}
+
+// ClearSecretCiphertext clears the value of the "secret_ciphertext" field.
+func (_u *APIKeyUpdate) ClearSecretCiphertext() *APIKeyUpdate {
+	_u.mutation.ClearSecretCiphertext()
+	return _u
+}
+
 // SetName sets the "name" field.
 func (_u *APIKeyUpdate) SetName(v string) *APIKeyUpdate {
 	_u.mutation.SetName(v)
@@ -631,6 +651,11 @@ func (_u *APIKeyUpdate) check() error {
 			return &ValidationError{Name: "key", err: fmt.Errorf(`ent: validator failed for field "APIKey.key": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.SecretCiphertext(); ok {
+		if err := apikey.SecretCiphertextValidator(v); err != nil {
+			return &ValidationError{Name: "secret_ciphertext", err: fmt.Errorf(`ent: validator failed for field "APIKey.secret_ciphertext": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Name(); ok {
 		if err := apikey.NameValidator(v); err != nil {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "APIKey.name": %w`, err)}
@@ -670,6 +695,12 @@ func (_u *APIKeyUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.Key(); ok {
 		_spec.SetField(apikey.FieldKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.SecretCiphertext(); ok {
+		_spec.SetField(apikey.FieldSecretCiphertext, field.TypeString, value)
+	}
+	if _u.mutation.SecretCiphertextCleared() {
+		_spec.ClearField(apikey.FieldSecretCiphertext, field.TypeString)
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(apikey.FieldName, field.TypeString, value)
@@ -978,6 +1009,26 @@ func (_u *APIKeyUpdateOne) SetNillableKey(v *string) *APIKeyUpdateOne {
 	if v != nil {
 		_u.SetKey(*v)
 	}
+	return _u
+}
+
+// SetSecretCiphertext sets the "secret_ciphertext" field.
+func (_u *APIKeyUpdateOne) SetSecretCiphertext(v string) *APIKeyUpdateOne {
+	_u.mutation.SetSecretCiphertext(v)
+	return _u
+}
+
+// SetNillableSecretCiphertext sets the "secret_ciphertext" field if the given value is not nil.
+func (_u *APIKeyUpdateOne) SetNillableSecretCiphertext(v *string) *APIKeyUpdateOne {
+	if v != nil {
+		_u.SetSecretCiphertext(*v)
+	}
+	return _u
+}
+
+// ClearSecretCiphertext clears the value of the "secret_ciphertext" field.
+func (_u *APIKeyUpdateOne) ClearSecretCiphertext() *APIKeyUpdateOne {
+	_u.mutation.ClearSecretCiphertext()
 	return _u
 }
 
@@ -1539,6 +1590,11 @@ func (_u *APIKeyUpdateOne) check() error {
 			return &ValidationError{Name: "key", err: fmt.Errorf(`ent: validator failed for field "APIKey.key": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.SecretCiphertext(); ok {
+		if err := apikey.SecretCiphertextValidator(v); err != nil {
+			return &ValidationError{Name: "secret_ciphertext", err: fmt.Errorf(`ent: validator failed for field "APIKey.secret_ciphertext": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Name(); ok {
 		if err := apikey.NameValidator(v); err != nil {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "APIKey.name": %w`, err)}
@@ -1595,6 +1651,12 @@ func (_u *APIKeyUpdateOne) sqlSave(ctx context.Context) (_node *APIKey, err erro
 	}
 	if value, ok := _u.mutation.Key(); ok {
 		_spec.SetField(apikey.FieldKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.SecretCiphertext(); ok {
+		_spec.SetField(apikey.FieldSecretCiphertext, field.TypeString, value)
+	}
+	if _u.mutation.SecretCiphertextCleared() {
+		_spec.ClearField(apikey.FieldSecretCiphertext, field.TypeString)
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(apikey.FieldName, field.TypeString, value)

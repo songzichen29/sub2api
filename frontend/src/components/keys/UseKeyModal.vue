@@ -151,7 +151,7 @@
                 <span class="min-w-0 truncate text-xs text-gray-400 font-mono">{{ file.path }}</span>
                 <button
                   type="button"
-                  @click="copyContent(file.content, index)"
+                  @click="copyContent(buildFiles(apiKey)[index].content, index)"
                   class="flex flex-shrink-0 items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg transition-colors"
                   :class="copiedIndex === index
                     ? 'bg-green-500/20 text-green-400'
@@ -286,6 +286,7 @@ import {
 interface Props {
   show: boolean
   apiKey: string
+  previewKey?: string
   baseUrl: string
   platform: GroupPlatform | null
   claudeCodeOnly?: boolean
@@ -736,9 +737,10 @@ const comment = (value: string) => wrapToken('text-slate-500', value)
 
 // Syntax highlighting helpers
 // Generate file configs based on platform and active tab
-const currentFiles = computed((): FileConfig[] => {
+const currentFiles = computed(() => buildFiles(props.previewKey ?? props.apiKey))
+
+function buildFiles(apiKey: string): FileConfig[] {
   const baseUrl = props.baseUrl || window.location.origin
-  const apiKey = props.apiKey
   const baseRoot = baseUrl.replace(/\/v1\/?$/, '').replace(/\/+$/, '')
   const ensureV1 = (value: string) => {
     const trimmed = value.replace(/\/+$/, '')
@@ -835,7 +837,7 @@ const currentFiles = computed((): FileConfig[] => {
       }
       return generateAnthropicFiles(baseUrl, apiKey)
   }
-})
+}
 
 function generateSystemOneCurl(baseUrl: string, apiKey: string): FileConfig {
   const endpoint = `${baseUrl}/v1/systemone`

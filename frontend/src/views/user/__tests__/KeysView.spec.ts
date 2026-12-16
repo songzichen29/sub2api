@@ -68,6 +68,7 @@ vi.mock('@/api', () => ({
     list: listKeys,
     create: vi.fn(),
     regenerate: vi.fn(),
+    accessSecret: vi.fn(),
     update: updateKey,
     delete: vi.fn(),
     toggleStatus: vi.fn(),
@@ -178,6 +179,7 @@ const DataTableStub = {
         >
           <slot name="cell-id" :value="row.id" :row="row" />
         </div>
+        <slot name="cell-key" :value="row.key" :row="row" />
         <slot name="cell-group" :row="row" />
         <slot name="cell-name" :value="row.name" :row="row" />
         <slot name="cell-actions" :row="row" />
@@ -283,6 +285,8 @@ describe('user KeysView column settings', () => {
     listKeys.mockReset()
     updateKey.mockReset()
     vi.mocked(keysAPI.create).mockReset()
+    vi.mocked(keysAPI.accessSecret).mockReset()
+    vi.mocked(keysAPI.regenerate).mockReset()
     getPublicSettings.mockReset()
     getDashboardApiKeysUsage.mockReset()
     getAvailableGroups.mockReset()
@@ -421,7 +425,62 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
-  it('reveals a rotated key only in the copy dialog and removes legacy actions', async () => {
+  it('retrieves a masked key for each action without replacing the list value', async () => {
+    const row = { ...createApiKey(), key: 'sk-abc...0987', masked: true }
+    listKeys.mockResolvedValueOnce({ items: [row], total: 1, pages: 1 })
+    const secret = 'sk-abc-private-example-0987'
+    vi.mocked(keysAPI.accessSecret).mockResolvedValue(secret)
+    const wrapper = await mountView()
+    const copy = wrapper.get('button[title="keys.copyToClipboard"]')
+    expect(keysAPI.accessSecret).not.toHaveBeenCalled()
+    for (let i = 0; i < 2; i++) {
+      await copy.trigger('click')
+      await flushPromises()
+      expect(copyToClipboard).toHaveBeenCalledWith(secret, 'keys.copied')
+    }
+    expect(copyToClipboard).toHaveBeenCalledTimes(2)
+    expect(wrapper.html()).not.toContain(secret)
+    await getButtonByText(wrapper, 'keys.useKey').trigger('click')
+    await flushPromises()
+    const modal = wrapper.getComponent({ name: 'UseKeyModal' })
+    expect(modal.props('apiKey')).toBe(secret)
+    expect(modal.props('previewKey')).toBe(row.key)
+    expect(keysAPI.accessSecret).toHaveBeenCalledTimes(3)
+    modal.vm.$emit('close')
+    await nextTick()
+    expect(wrapper.html()).not.toContain(secret)
+    expect(wrapper.getComponent({ name: 'DataTable' }).props('data')[0].key).toBe(row.key)
+    wrapper.unmount()
+  })
+
+  it('restores a digest-only key only after matching the original, without rotating', async () => {
+    const row = { ...createApiKey(), key: 'sk-old...cret', masked: true }
+    listKeys.mockResolvedValueOnce({ items: [row], total: 1, pages: 1 })
+    getPublicSettings.mockResolvedValue({ hide_ccs_import_button: true })
+    vi.mocked(keysAPI.accessSecret)
+      .mockRejectedValueOnce({ reason: 'API_KEY_ORIGINAL_REQUIRED' })
+      .mockRejectedValueOnce({ reason: 'API_KEY_ORIGINAL_MISMATCH' })
+      .mockResolvedValueOnce('sk-old-secret')
+    const wrapper = await mountView()
+    expect(wrapper.text()).not.toContain('keys.importToCcSwitch')
+    await wrapper.get('button[title="keys.copyToClipboard"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('#restore-key input[type="password"]').setValue('wrong')
+    await wrapper.get('#restore-key').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('keys.originalMismatch')
+    expect(copyToClipboard).not.toHaveBeenCalled()
+    await wrapper.get('#restore-key input').setValue('sk-old-secret')
+    await wrapper.get('#restore-key').trigger('submit')
+    await flushPromises()
+    expect(keysAPI.accessSecret).toHaveBeenLastCalledWith(row.id, 'sk-old-secret', expect.any(AbortSignal))
+    expect(copyToClipboard).toHaveBeenCalledWith('sk-old-secret', 'keys.copied')
+    expect(keysAPI.regenerate).not.toHaveBeenCalled()
+    expect(wrapper.find('#restore-key').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows a rotated key once and keeps all masked-list actions', async () => {
     const secret = 'sk-rotated-for-this-test'
     vi.mocked(keysAPI.regenerate).mockResolvedValueOnce({ ...createApiKey(), key: secret, secret_available: true })
     const wrapper = await mountView()
@@ -439,8 +498,8 @@ describe('user KeysView column settings', () => {
     await getButtonByText(wrapper, 'keys.saved').trigger('click')
     expect(wrapper.find('textarea[readonly]').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'DataTable' }).props('data')[0].key).toBe('sk-rot...test')
-    expect(wrapper.text()).not.toContain('keys.useKey')
-    expect(wrapper.text()).not.toContain('keys.importToCcSwitch')
+    expect(wrapper.text()).toContain('keys.useKey')
+    expect(wrapper.text()).toContain('keys.importToCcSwitch')
     wrapper.unmount()
   })
 
@@ -461,6 +520,8 @@ describe('user KeysView column settings', () => {
     expect(vi.mocked(keysAPI.create).mock.calls[0][8]).toBe(102)
     const field = wrapper.get<HTMLTextAreaElement>('textarea[readonly]')
     expect(field.element.value).toBe(secret)
+    expect(wrapper.get('[role="dialog"]').text()).toContain('keys.useKey')
+    expect(wrapper.get('[role="dialog"]').text()).toContain('keys.importToCcSwitch')
     await getButtonByText(wrapper, 'keys.copyToClipboard').trigger('click')
     expect(copyToClipboard).toHaveBeenCalledWith(secret, 'keys.copied')
     await getButtonByText(wrapper, 'keys.saved').trigger('click')
@@ -475,24 +536,27 @@ describe('user KeysView column settings', () => {
     { platform: 'antigravity', choice: 'geminiCli', app: 'gemini', webSocket: undefined },
   ])('imports a $platform key to CC Switch after choosing $choice', async ({ platform, choice, app, webSocket }) => {
     listKeys.mockResolvedValueOnce({
-      items: [{ ...createApiKey(), group_id: 1, group: { id: 1, name: 'Test group', platform } }],
+      items: [{ ...createApiKey(), key: 'sk-t***', masked: true, group_id: 1, group: { id: 1, name: 'Test group', platform } }],
       total: 1,
       page: 1,
       page_size: 20,
       pages: 1,
     })
     const wrapper = await mountView()
+    vi.mocked(keysAPI.accessSecret).mockResolvedValue('sk-test-key')
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
 
     try {
       const importButton = getButtonByText(wrapper, 'keys.importToCcSwitch')
       await importButton.trigger('click')
+      await flushPromises()
       expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
       await wrapper.get('[data-test="close-dialog"]').trigger('click')
       expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
       expect(open).not.toHaveBeenCalled()
 
       await importButton.trigger('click')
+      await flushPromises()
       await getButtonByText(wrapper, `keys.ccsClientSelect.${choice}`).trigger('click')
       expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
       expect(open).toHaveBeenCalledTimes(1)

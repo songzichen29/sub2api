@@ -1993,6 +1993,18 @@ export default {
       "filterClear": "Clear"
     },
     "metricRecovery": {
+      "recent": "Recent requests",
+      "recentHint": "Last 10 requests in 24 hours, newest on the right. Green: success. Red: error. Click for details.",
+      "samples": "{count} samples",
+      "noRecent": "No requests in the last 24 hours",
+      "recentFailed": "Failed to load recent requests",
+      "detail": "Request details",
+      "requestId": "Request ID",
+      "model": "Model",
+      "input": "Input tokens",
+      "output": "Output tokens",
+      "phase": "Error phase",
+      "errorType": "Error type",
       "configure": "View metrics and configure pause/recovery",
       "active": "Metric rules enabled",
       "successShort": "Success",

@@ -85,6 +85,7 @@ const DataTableStub = defineComponent({
         <div data-test="account-name"><slot name="cell-name" :row="row" :value="row.name" /></div>
         <slot name="cell-groups" :row="row" />
         <slot name="cell-last_used_at" :row="row" :value="row.last_used_at" />
+        <slot name="cell-recent_requests" :row="row" />
         <slot name="cell-usage" :row="row" />
         <slot name="cell-actions" :row="row" />
       </div></template>

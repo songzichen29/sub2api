@@ -66,8 +66,7 @@ func (h *AccountHandler) GetAccountMetricRecovery(c *gin.Context) {
 	response.Success(c, status)
 }
 
-// GetBatchAccountMetricRecovery reads only the requested page (two SQL queries,
-// not per-account queries). Existing scoped-key middleware denies this endpoint.
+// GetBatchAccountMetricRecovery 按页批量读取规则、近一小时指标及最近请求。
 func (h *AccountHandler) GetBatchAccountMetricRecovery(c *gin.Context) {
 	if h.metricRecoveryUnavailable(c) {
 		return

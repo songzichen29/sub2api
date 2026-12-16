@@ -121,8 +121,8 @@
                 {{ row.masked ? value : maskApiKey(value) }}
               </code>
               <button
-                v-if="!row.masked"
-                @click="copyToClipboard(value, row.id)"
+                :disabled="accessingKey"
+                @click="runKeyAction(row, 'copy')"
                 class="rounded-lg p-1 transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
                 :class="
                   copiedKeyId === row.id
@@ -413,8 +413,8 @@
             <div class="flex items-center gap-1">
               <!-- Use Key Button -->
               <button
-                v-if="!row.masked"
-                @click="openUseKeyModal(row)"
+                :disabled="accessingKey"
+                @click="runKeyAction(row, 'use')"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400"
               >
                 <Icon name="terminal" size="sm" />
@@ -422,8 +422,9 @@
               </button>
               <!-- Import to CC Switch Button -->
               <button
-                v-if="!row.masked && !publicSettings?.hide_ccs_import_button"
-                @click="importToCcswitch(row)"
+                v-if="!publicSettings?.hide_ccs_import_button"
+                :disabled="accessingKey"
+                @click="runKeyAction(row, 'import')"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
               >
                 <Icon name="upload" size="sm" />
@@ -431,7 +432,7 @@
               </button>
               <button
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-900/20"
-                :disabled="rotating"
+                :disabled="rotating || accessingKey"
                 @click="rotationTarget = row"
               >
                 <Icon name="refresh" size="sm" />
@@ -1105,11 +1106,39 @@
         rows="3"
         @focus="($event.target as HTMLTextAreaElement).select()"
       />
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button class="btn btn-secondary gap-2" @click="openUseKeyModal(revealed)">
+          <Icon name="terminal" size="sm" />{{ t('keys.useKey') }}
+        </button>
+        <button v-if="!publicSettings?.hide_ccs_import_button" class="btn btn-secondary gap-2" @click="importToCcswitch(revealed)">
+          <Icon name="upload" size="sm" />{{ t('keys.importToCcSwitch') }}
+        </button>
+      </div>
       <template #footer>
         <button class="btn btn-secondary" @click="revealed = null">{{ t('keys.saved') }}</button>
         <button class="btn btn-primary gap-2" @click="clipboardCopy(revealed.key, t('keys.copied'))">
           <Icon name="clipboard" size="sm" />{{ t('keys.copyToClipboard') }}
         </button>
+      </template>
+    </BaseDialog>
+
+    <BaseDialog
+      v-if="restoreRequest"
+      :show="true"
+      :title="t('keys.restoreTitle')"
+      @close="cancelRestore"
+    >
+      <form id="restore-key" @submit.prevent="restoreSecret">
+        <p class="mb-3 text-sm text-gray-600 dark:text-dark-300">{{ t('keys.restoreHelp') }}</p>
+        <label class="block text-sm">
+          {{ restoreRequest.row.name }} · {{ restoreRequest.row.key }}
+          <input v-model="originalSecret" type="password" class="input mt-2 w-full" required autocomplete="off" :placeholder="t('keys.original')" />
+        </label>
+        <p v-if="restoreError" role="alert" class="mt-2 text-sm text-red-600">{{ restoreError }}</p>
+      </form>
+      <template #footer>
+        <button class="btn btn-secondary" :disabled="accessingKey" @click="requestRotation">{{ t('keys.rotate') }}</button>
+        <button class="btn btn-primary" type="submit" form="restore-key" :disabled="accessingKey || !originalSecret.trim()">{{ t('keys.restoreContinue') }}</button>
       </template>
     </BaseDialog>
 
@@ -1151,8 +1180,10 @@
 
     <!-- Use Key Modal -->
     <UseKeyModal
+      v-if="showUseKeyModal"
       :show="showUseKeyModal"
       :api-key="selectedKey?.key || ''"
+      :preview-key="selectedKey ? maskApiKey(selectedKey.key) : ''"
       :base-url="publicSettings?.api_base_url || ''"
       :platform="selectedKey?.group?.platform || null"
       :claude-code-only="selectedKey?.group?.claude_code_only || false"
@@ -1162,7 +1193,8 @@
 
     <!-- CC Switch import options -->
     <BaseDialog
-      :show="pendingCcsRow !== null"
+      v-if="pendingCcsRow"
+      :show="true"
       :title="t(selectingCodexTransport ? 'keys.ccsClientSelect.transportTitle' : 'keys.ccsClientSelect.title')"
       width="narrow"
       @close="closeCcsClientSelect"
@@ -1522,7 +1554,7 @@ function showSecret(result: ApiKey) {
     appStore.showError(t('keys.secretExpired'))
     return
   }
-  revealed.value = result
+  revealed.value = { ...result, group: result.group ?? groups.value.find(group => group.id === result.group_id) }
 }
 
 async function rotateKey() {
@@ -1533,8 +1565,8 @@ async function rotateKey() {
   try {
     showSecret(await keysAPI.regenerate(id))
     await loadApiKeys()
-  } catch {
-    appStore.showError(t('keys.failedToSave'))
+  } catch (error) {
+    appStore.showError(keyErrorMessage(error, 'keys.failedToSave'))
   } finally {
     rotating.value = false
   }
@@ -1875,6 +1907,64 @@ const loadPublicSettings = async () => {
   }
 }
 
+type KeyAction = 'copy' | 'use' | 'import'
+const accessingKey = ref(false)
+const keyActionLifetime = new AbortController()
+const restoreRequest = ref<{ row: ApiKey; action: KeyAction } | null>(null)
+const originalSecret = ref('')
+const restoreError = ref('')
+
+function keyErrorMessage(error: unknown, message: string) {
+  const failure = error as { reason?: string; response?: { data?: { detail?: string } } }
+  if (failure.reason === 'API_KEY_ENCRYPTION_UNAVAILABLE') return t('keys.encryptionUnavailable')
+  return failure.response?.data?.detail || t(message)
+}
+
+function cancelRestore() {
+  originalSecret.value = ''
+  restoreError.value = ''
+  restoreRequest.value = null
+}
+
+function requestRotation() {
+  rotationTarget.value = restoreRequest.value!.row
+  cancelRestore()
+}
+
+function restoreSecret() {
+  const { row, action } = restoreRequest.value!
+  return runKeyAction(row, action, originalSecret.value.trim())
+}
+
+async function runKeyAction(row: ApiKey, action: KeyAction, original?: string) {
+  if (accessingKey.value) return
+  accessingKey.value = true
+  const request = restoreRequest.value
+  try {
+    const key = row.masked ? await keysAPI.accessSecret(row.id, original, keyActionLifetime.signal) : row.key
+    if (keyActionLifetime.signal.aborted || request !== restoreRequest.value) return
+    cancelRestore()
+    if (action === 'copy') return await copyToClipboard(key, row.id)
+    const resolved = { ...row, key }
+    if (action === 'use') return openUseKeyModal(resolved)
+    importToCcswitch(resolved)
+  } catch (error: unknown) {
+    if (keyActionLifetime.signal.aborted || request !== restoreRequest.value) return
+    const reason = (error as { reason?: string }).reason
+    if (reason === 'API_KEY_ORIGINAL_REQUIRED') {
+      restoreRequest.value = { row, action }
+      return
+    }
+    if (reason === 'API_KEY_ORIGINAL_MISMATCH') {
+      restoreError.value = t('keys.originalMismatch')
+      return
+    }
+    appStore.showError(keyErrorMessage(error, 'keys.accessFailed'))
+  } finally {
+    accessingKey.value = false
+  }
+}
+
 const openUseKeyModal = (key: ApiKey) => {
   selectedKey.value = key
   showUseKeyModal.value = true
@@ -2114,9 +2204,8 @@ const handleSubmit = async () => {
     }
     closeModals()
     loadApiKeys()
-  } catch (error: any) {
-    const errorMsg = error.response?.data?.detail || t('keys.failedToSave')
-    appStore.showError(errorMsg)
+  } catch (error) {
+    appStore.showError(keyErrorMessage(error, 'keys.failedToSave'))
     // Don't advance tour on error
   } finally {
     submitting.value = false
@@ -2310,6 +2399,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  keyActionLifetime.abort()
   document.removeEventListener('click', closeGroupSelector)
   if (resetTimer) clearInterval(resetTimer)
 })

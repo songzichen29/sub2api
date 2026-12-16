@@ -84,8 +84,8 @@ func APIKeyFromService(k *service.APIKey) *APIKey {
 	out := &APIKey{
 		ID:                     k.ID,
 		UserID:                 k.UserID,
-		Key:                    service.DisplayAPIKey(k.Key),
-		Masked:                 service.IsStoredDigest(k.Key),
+		Key:                    service.MaskAPIKey(k.Key),
+		Masked:                 true,
 		Name:                   k.Name,
 		GroupID:                k.GroupID,
 		SubscriptionID:         k.SubscriptionID,

@@ -228,8 +228,13 @@ func TestAPIContracts(t *testing.T) {
 					"id": 100,
 					"user_id": 1,
 					"key": "sk_custom_1234567890",
+					"masked": true,
+					"secret_available": true,
 					"name": "Key One",
 					"group_id": null,
+					"subscription_id": null,
+					"fallback_group_id": null,
+					"fallback_subscription_id": null,
 					"status": "active",
 					"ip_whitelist": null,
 					"ip_blacklist": null,
@@ -278,9 +283,13 @@ func TestAPIContracts(t *testing.T) {
 						{
 							"id": 100,
 							"user_id": 1,
-							"key": "sk_custom_1234567890",
+							"key": "sk_cus...7890",
+							"masked": true,
 							"name": "Key One",
 							"group_id": null,
+							"subscription_id": null,
+							"fallback_group_id": null,
+							"fallback_subscription_id": null,
 							"status": "active",
 							"ip_whitelist": null,
 							"ip_blacklist": null,
@@ -1571,6 +1580,7 @@ func newContractDeps(t *testing.T) *contractDeps {
 	v1Keys.Use(jwtAuth)
 	v1Keys.GET("/keys", apiKeyHandler.List)
 	v1Keys.POST("/keys", apiKeyHandler.Create)
+	v1Keys.POST("/keys/:id/secret", apiKeyHandler.AccessSecret)
 	v1Keys.GET("/groups/available", apiKeyHandler.GetAvailableGroups)
 
 	v1Usage := v1.Group("")
@@ -2422,6 +2432,37 @@ func (r *stubApiKeyRepo) Create(ctx context.Context, key *service.APIKey) error 
 	r.byID[clone.ID] = &clone
 	r.byKey[clone.Key] = &clone
 	return nil
+}
+
+func TestAPIKeySecretResponseIsPrivate(t *testing.T) {
+	deps := newContractDeps(t)
+	deps.apiKeyRepo.MustSeed(&service.APIKey{ID: 10, UserID: 1, Key: "example-owner-key"})
+	deps.apiKeyRepo.MustSeed(&service.APIKey{ID: 20, UserID: 2, Key: "example-other-key"})
+	for _, tc := range []struct {
+		id     string
+		status int
+	}{
+		{"10", http.StatusOK}, {"20", http.StatusNotFound}, {"invalid", http.StatusBadRequest},
+	} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/keys/"+tc.id+"/secret", bytes.NewBufferString("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		deps.router.ServeHTTP(w, req)
+		require.Equal(t, tc.status, w.Code)
+		require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		require.NotContains(t, w.Body.String(), "example-other-key")
+		if tc.status == http.StatusOK {
+			require.JSONEq(t, `{"code":0,"message":"success","data":{"key":"example-owner-key"}}`, w.Body.String())
+		}
+	}
+}
+
+func (r *stubApiKeyRepo) AccessSecret(ctx context.Context, id, userID int64, _ string) (string, error) {
+	key, err := r.GetByID(ctx, id)
+	if err != nil || key.UserID != userID {
+		return "", service.ErrAPIKeyNotFound
+	}
+	return key.Key, nil
 }
 
 func (r *stubApiKeyRepo) GetByID(ctx context.Context, id int64) (*service.APIKey, error) {

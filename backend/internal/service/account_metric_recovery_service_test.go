@@ -14,6 +14,7 @@ type accountMetricRecoveryRepoStub struct {
 	snapshot    *AccountMetricSnapshot
 	listErr     error
 	snapshotErr error
+	recentErr   error
 	paused      int
 	recovered   int
 	ended       int
@@ -76,6 +77,13 @@ func (r *accountMetricRecoveryRepoStub) GetAccountMetricSnapshots(_ context.Cont
 	return result, r.snapshotErr
 }
 
+func (r *accountMetricRecoveryRepoStub) GetAccountRecentRequests(_ context.Context, ids []int64, end time.Time) (map[int64][]AccountRecentRequest, error) {
+	if r.recentErr != nil {
+		return nil, r.recentErr
+	}
+	return map[int64][]AccountRecentRequest{ids[0]: {{CreatedAt: end.Add(-2 * time.Hour), StatusCode: 503}}}, nil
+}
+
 func TestAccountMetricRecoveryStatusUsesSeparateListAndEvaluationWindows(t *testing.T) {
 	now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
 	configuredAt, trialAt := now.Add(-10*time.Minute), now.Add(-time.Minute)
@@ -94,8 +102,15 @@ func TestAccountMetricRecoveryStatusUsesSeparateListAndEvaluationWindows(t *test
 	statuses, err := svc.GetStatuses(ctx, []int64{7}, now)
 	require.NoError(t, err)
 	require.True(t, statuses[7].MetricsAvailable)
+	require.Equal(t, 503, statuses[7].RecentRequests[0].StatusCode)
 	require.Equal(t, now.Add(-time.Hour), repo.windowStart)
 	require.Equal(t, now, repo.windowEnd)
+	repo.recentErr = context.DeadlineExceeded
+	repo.snapshot = &AccountMetricSnapshot{SuccessSamples: 100}
+	statuses, err = svc.GetStatuses(ctx, []int64{7}, now)
+	require.NoError(t, err)
+	require.True(t, statuses[7].RecentRequestsUnavailable)
+	require.Equal(t, int64(100), statuses[7].Metrics.SuccessSamples)
 
 	monitor.MetricsSince = &now
 	status, err := svc.GetStatus(ctx, 7, now)
