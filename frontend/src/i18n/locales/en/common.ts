@@ -186,6 +186,7 @@ export default {
   },
   "nav": {
     "sections": {
+      "workspace": "Workspace",
       "access": "API & Tools",
       "usage": "Usage & Errors",
       "billing": "Billing",

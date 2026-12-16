@@ -17,7 +17,7 @@ export default {
       "channelMonitor": {
         "title": "Channel Monitor",
         "description": "Periodically probe configured channels and surface availability / latency to users. Turning it off stops the scheduler and returns an empty list on the user page.",
-        "configureLink": "Configure monitors in Resources > Channel Monitor",
+        "configureLink": "Configure monitors in Workspace > Channel Monitor",
         "enabled": "Enable Channel Monitor",
         "enabledHint": "Disabling stops background checks; existing history is preserved.",
         "defaultInterval": "Default check interval (seconds)",

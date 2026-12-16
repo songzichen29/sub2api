@@ -1908,6 +1908,11 @@ export interface AdminDataProxy {
 }
 
 export interface AdminDataAccount {
+  status?: Account['status'] | 'disabled'
+  schedulable?: boolean
+  load_factor?: number | null
+  tags?: string[]
+  group_ids?: number[]
   name: string
   notes?: string | null
   platform: AccountPlatform

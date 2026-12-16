@@ -186,6 +186,7 @@ export default {
   },
   "nav": {
     "sections": {
+      "workspace": "工作台",
       "access": "接入服务",
       "usage": "用量分析",
       "billing": "费用中心",

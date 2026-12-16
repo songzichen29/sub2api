@@ -108,6 +108,24 @@ describe('AppSidebar sections', () => {
     expect(nav.find('a[href="/docs"], a[href="/custom/admin"]').exists()).toBe(false)
   })
 
+  it('groups the seven frequent admin links first without duplicating them in other sections', async () => {
+    const { nav, admin, app } = await renderSidebar('/admin/orders/dashboard')
+    const paths = [
+      '/admin/dashboard', '/admin/ops', '/admin/users', '/admin/accounts',
+      '/admin/channels/monitor', '/admin/orders/dashboard', '/admin/usage'
+    ]
+    const first = nav.get('section:first-child[aria-label="工作台"]')
+    expect(first.get('h3').text()).toBe('工作台')
+    expect(first.findAll('a').map(link => link.attributes('href'))).toEqual(paths)
+    for (const path of paths) expect(nav.findAll(`a[href="${path}"]`)).toHaveLength(1)
+    expect(nav.findAll('.sidebar-link-active').map(link => link.text())).toEqual(['支付概览'])
+
+    admin.$patch({ opsMonitoringEnabled: false, paymentEnabled: false })
+    app.$patch({ cachedPublicSettings: { channel_monitor_enabled: false } })
+    await nextTick()
+    expect(first.findAll('a').map(link => link.text())).toEqual(['仪表盘', '用户管理', '账号管理', '使用记录'])
+  })
+
   it('shows all QQ links and highlights only the active finance entry', async () => {
     const { nav, admin } = await renderSidebar('/admin/orders/invoices')
     expect(nav.find('button').exists()).toBe(false)
@@ -124,6 +142,9 @@ describe('AppSidebar sections', () => {
 
   it('keeps admin keys and gated MCP in System without duplicate personal links in simple mode', async () => {
     const { nav, app } = await renderSidebar('/admin/settings', true)
+    expect(nav.findAll('section:first-child > a').map(link => link.text())).toEqual([
+      '仪表盘', '运维监控', '账号管理', '使用记录'
+    ])
     expect(nav.find('h2').exists()).toBe(false)
     expect(nav.find('a[href="/admin/orders"]').exists()).toBe(false)
     expect(nav.find('a[href="/admin/orders/invoices"]').exists()).toBe(true)

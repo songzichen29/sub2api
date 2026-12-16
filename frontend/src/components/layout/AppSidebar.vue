@@ -714,16 +714,20 @@ function adminSections(): NavSection[] {
   const simple = authStore.isSimpleMode
   return [
     {
-      title: '',
+      title: 'nav.sections.workspace',
       items: [
         { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
-        { path: '/admin/ops', label: t('nav.ops'), icon: ChartIcon, featureFlag: flagOpsMonitoring }
+        { path: '/admin/ops', label: t('nav.ops'), icon: ServerIcon, featureFlag: flagOpsMonitoring },
+        { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
+        { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
+        { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, hideInSimpleMode: true, featureFlag: flagChannelMonitor },
+        { path: '/admin/orders/dashboard', label: t('nav.paymentDashboard'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagAdminPayment },
+        { path: '/admin/usage', label: t('nav.usage'), icon: ChartIcon }
       ]
     },
     {
       title: 'nav.sections.users',
       items: [
-        { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
         { path: '/admin/user-tags', label: t('admin.userTags.title'), icon: PriceTagIcon, hideInSimpleMode: true },
         { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
         { path: '/admin/subscriptions', label: t('nav.subscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription }
@@ -732,9 +736,7 @@ function adminSections(): NavSection[] {
     {
       title: 'nav.sections.resources',
       items: [
-        { path: '/admin/accounts', label: t('nav.accounts'), icon: GlobeIcon },
         { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon, hideInSimpleMode: true },
-        { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, hideInSimpleMode: true, featureFlag: flagChannelMonitor },
         { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
         { path: '/admin/plugins', label: t('nav.plugins'), icon: PluginIcon, featureFlag: flagPluginManagement }
       ]
@@ -743,7 +745,6 @@ function adminSections(): NavSection[] {
       title: 'nav.sections.finance',
       items: [
         ...(!simple && flagAdminPayment() ? [
-          { path: '/admin/orders/dashboard', label: t('nav.paymentDashboard'), icon: ChartIcon },
           { path: '/admin/orders', label: t('nav.orderManagement'), icon: OrderIcon },
           { path: '/admin/orders/plans', label: t('nav.paymentPlans'), icon: CreditCardIcon },
           { path: '/admin/orders/coupons', label: t('nav.paymentCoupons'), icon: TicketIcon }
@@ -778,7 +779,6 @@ function adminSections(): NavSection[] {
     {
       title: 'nav.sections.audit',
       items: [
-        { path: '/admin/usage', label: t('nav.usage'), icon: ChartIcon },
         { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: OrderListIcon, hideInSimpleMode: true },
         { path: '/admin/risk-control', label: t('nav.contentModeration'), icon: ShieldIcon, featureFlag: flagRiskControl },
         { path: '/admin/prompt-audit', label: t('nav.promptAudit'), icon: DocsIcon, featureFlag: flagRiskControl }
