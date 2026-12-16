@@ -556,7 +556,7 @@
 
 <script setup lang="ts">
 import { isSIWCAccount } from '@/utils/siwc'
-import { ref, reactive, computed, onMounted, onUnmounted, toRaw, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, provide, toRaw, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -601,6 +601,7 @@ import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ErrorPassthroughRulesModal from '@/components/admin/ErrorPassthroughRulesModal.vue'
 import TLSFingerprintProfilesModal from '@/components/admin/TLSFingerprintProfilesModal.vue'
+import { isAccountQuotaExceeded } from '@/utils/accountQuota'
 import { fetchAllAccountIds } from '@/utils/accountSelection'
 import { buildGrokUsageRefreshKey, buildAccountUsageRefreshKey } from '@/utils/accountUsageRefresh'
 import { formatDateTime, formatRelativeTime } from '@/utils/format'
@@ -662,22 +663,10 @@ type AccountBulkEditTarget =
       selectedPlatforms: AccountPlatform[]
       selectedTypes: AccountType[]
     }
-const selPlatforms = computed<AccountPlatform[]>(() => {
-  const platforms = new Set(
-    accounts.value
-      .filter(a => isSelected(a.id))
-      .map(a => a.platform)
-  )
-  return [...platforms]
-})
-const selTypes = computed<AccountType[]>(() => {
-  const types = new Set(
-    accounts.value
-      .filter(a => isSelected(a.id))
-      .map(a => a.type)
-  )
-  return [...types]
-})
+type SelectionInfo = Pick<Account, 'platform' | 'type'>
+const selectedInfo = ref(new Map<number, SelectionInfo>())
+const selPlatforms = computed(() => [...new Set(Array.from(selectedInfo.value.values(), row => row.platform))])
+const selTypes = computed(() => [...new Set(Array.from(selectedInfo.value.values(), row => row.type))])
 const showCreate = ref(false)
 const showEdit = ref(false)
 const showSync = ref(false)
@@ -1245,6 +1234,10 @@ const {
   }
 })
 
+const accountStatusNow = ref(new Date())
+provide('accountStatusNow', accountStatusNow)
+useIntervalFn(() => { accountStatusNow.value = new Date() }, 1000)
+
 const { statuses: metricStatuses, loading: metricLoading, error: metricError, refresh: refreshMetricRecovery } = useAccountMetricRecoveryList(accounts)
 
 useIntervalFn(() => {
@@ -1273,6 +1266,16 @@ const {
   rows: accounts,
   getId: (account) => account.id
 })
+
+// 跨页只保留勾选账号的平台与类型，不缓存整行数据。
+watch([selectedSet, accounts], ([ids, rows]) => {
+  for (const id of selectedInfo.value.keys()) {
+    if (!ids.has(id)) selectedInfo.value.delete(id)
+  }
+  for (const { id, platform, type } of rows) {
+    if (ids.has(id)) selectedInfo.value.set(id, { platform, type })
+  }
+}, { flush: 'sync' })
 
 const selectingAllResults = ref(false)
 const bulkAction = ref<string | null>(null)
@@ -1353,7 +1356,7 @@ const buildUpstreamBillingRateFilters = () => {
     group: typeof rawParams.group === 'string' ? rawParams.group : '',
     search: typeof rawParams.search === 'string' ? rawParams.search : '',
     privacy_mode: typeof rawParams.privacy_mode === 'string' ? rawParams.privacy_mode : '',
-    tags: Array.isArray(rawParams.tags) ? rawParams.tags : [],
+    tags: Array.isArray(rawParams.tags) ? [...rawParams.tags] : [],
     sort_by: sortState.sort_by,
     sort_order: sortState.sort_order
   }
@@ -1576,6 +1579,9 @@ const shouldReplaceAutoRefreshRow = (current: Account, next: Account) => {
     current.current_concurrency !== next.current_concurrency ||
     current.current_window_cost !== next.current_window_cost ||
     current.active_sessions !== next.active_sessions ||
+    current.current_rpm !== next.current_rpm ||
+    JSON.stringify(current.scheduler_score) !== JSON.stringify(next.scheduler_score) ||
+    JSON.stringify(current.scheduler_scores) !== JSON.stringify(next.scheduler_scores) ||
     current.schedulable !== next.schedulable ||
     current.status !== next.status ||
     current.rate_limit_reset_at !== next.rate_limit_reset_at ||
@@ -2173,7 +2179,18 @@ const handleBulkProbeUpstreamBilling = async () => {
 const updateSchedulableInList = (accountIds: number[], schedulable: boolean) => {
   if (accountIds.length === 0) return
   const idSet = new Set(accountIds)
-  accounts.value = accounts.value.map((account) => (idSet.has(account.id) ? { ...account, schedulable } : account))
+  const removed: number[] = []
+  accounts.value = accounts.value.flatMap(account => {
+    if (!idSet.has(account.id)) return [account]
+    const updated = { ...account, schedulable }
+    if (accountMatchesCurrentFilters(updated)) return [updated]
+    removed.push(account.id)
+    return []
+  })
+  if (removed.length) {
+    removeSelectedAccounts(removed)
+    syncPaginationAfterLocalRemoval(removed.length)
+  }
 }
 const normalizeBulkSchedulableResult = (
   result: {
@@ -2286,10 +2303,20 @@ const buildBulkEditFilterSnapshot = () => {
     group: typeof rawParams.group === 'string' ? rawParams.group : '',
     search: typeof rawParams.search === 'string' ? rawParams.search : '',
     privacy_mode: typeof rawParams.privacy_mode === 'string' ? rawParams.privacy_mode : '',
-    tags: Array.isArray(rawParams.tags) ? rawParams.tags : [],
+    tags: Array.isArray(rawParams.tags) ? [...rawParams.tags] : [],
     sort_by: typeof rawParams.sort_by === 'string' ? rawParams.sort_by : '',
     sort_order: sortOrder
   }
+}
+
+const fetchSelectionInfo = async (filters: ReturnType<typeof buildBulkEditFilterSnapshot>) => {
+  const info = new Map<number, SelectionInfo>()
+  await fetchAllAccountIds(async (page, pageSize, requestFilters) => {
+    const result = await adminAPI.accounts.list(page, pageSize, requestFilters)
+    for (const { id, platform, type } of result.items) info.set(id, { platform, type })
+    return result
+  }, filters)
+  return info
 }
 
 const handleSelectAllResults = async () => {
@@ -2299,12 +2326,11 @@ const handleSelectAllResults = async () => {
   const filters = buildBulkEditFilterSnapshot()
   selectingAllResults.value = true
   try {
-    const ids = await fetchAllAccountIds(
-      (page, pageSize, requestFilters) => adminAPI.accounts.list(page, pageSize, requestFilters),
-      filters
-    )
+    const info = await fetchSelectionInfo(filters)
     if (requestVersion !== selectionRequestVersion.value) return
 
+    const ids = [...info.keys()]
+    selectedInfo.value = info
     setSelectedIds(ids)
     selectedAllResultIDs.value = new Set(ids)
   } catch (error) {
@@ -2316,12 +2342,6 @@ const handleSelectAllResults = async () => {
       selectingAllResults.value = false
     }
   }
-}
-
-const collectSelectionMetadata = (rows: Account[]) => {
-  const selectedPlatforms = Array.from(new Set(rows.map(account => account.platform)))
-  const selectedTypes = Array.from(new Set(rows.map(account => account.type)))
-  return { selectedPlatforms, selectedTypes }
 }
 
 const openBulkEditSelected = () => {
@@ -2338,14 +2358,16 @@ const openBulkEditFiltered = async () => {
   await runBulkAction('edit-filtered', async () => {
     try {
       const filters = buildBulkEditFilterSnapshot()
-      const preview = await adminAPI.accounts.list(1, 100, filters)
-      const { selectedPlatforms, selectedTypes } = collectSelectionMetadata(preview.items)
+      const version = selectionRequestVersion.value
+      const preview = await fetchSelectionInfo(filters)
+      if (version !== selectionRequestVersion.value) return
+      const rows = [...preview.values()]
       bulkEditTarget.value = {
         mode: 'filtered',
         filters,
-        previewCount: preview.total,
-        selectedPlatforms,
-        selectedTypes
+        previewCount: preview.size,
+        selectedPlatforms: [...new Set(rows.map(row => row.platform))],
+        selectedTypes: [...new Set(rows.map(row => row.type))]
       }
       showBulkEdit.value = true
     } catch (error) {
@@ -2388,6 +2410,9 @@ const accountMatchesCurrentFilters = (account: Account) => {
 
     if (filters.status === 'active') {
       if (account.status !== 'active' || isRateLimited || isTempUnschedulable || !account.schedulable) return false
+      if (account.overload_until && Date.parse(account.overload_until) > now) return false
+      if (account.auto_pause_on_expired && account.expires_at && account.expires_at * 1000 <= now) return false
+      if (isAccountQuotaExceeded(account)) return false
     } else if (filters.status === 'rate_limited') {
       if (account.status !== 'active' || !isRateLimited || isTempUnschedulable) return false
     } else if (filters.status === 'temp_unschedulable') {
@@ -2415,7 +2440,9 @@ const accountMatchesCurrentFilters = (account: Account) => {
     }
   }
   const search = String(filters.search || '').trim().toLowerCase()
-  if (search && !account.name.toLowerCase().includes(search)) return false
+  if (search && ![account.name, account.notes, account.extra?.email_address].some(
+    value => typeof value === 'string' && value.toLowerCase().includes(search)
+  )) return false
   if (Array.isArray(filters.tags) && filters.tags.length > 0) {
     const accountTags = account.tags ?? []
     if (!filters.tags.some((tag: string) => accountTags.includes(tag))) return false
@@ -2426,11 +2453,14 @@ const mergeRuntimeFields = (oldAccount: Account, updatedAccount: Account): Accou
   ...updatedAccount,
   current_concurrency: updatedAccount.current_concurrency ?? oldAccount.current_concurrency,
   current_window_cost: updatedAccount.current_window_cost ?? oldAccount.current_window_cost,
+  current_rpm: updatedAccount.current_rpm ?? oldAccount.current_rpm,
+  scheduler_score: updatedAccount.scheduler_score ?? oldAccount.scheduler_score,
+  scheduler_scores: updatedAccount.scheduler_scores ?? oldAccount.scheduler_scores,
   active_sessions: updatedAccount.active_sessions ?? oldAccount.active_sessions
 })
 
-const syncPaginationAfterLocalRemoval = () => {
-  const nextTotal = Math.max(0, pagination.total - 1)
+const syncPaginationAfterLocalRemoval = (count = 1) => {
+  const nextTotal = Math.max(0, pagination.total - count)
   pagination.total = nextTotal
   pagination.pages = nextTotal > 0 ? Math.ceil(nextTotal / pagination.page_size) : 0
 

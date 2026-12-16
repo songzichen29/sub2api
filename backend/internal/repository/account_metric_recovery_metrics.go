@@ -13,7 +13,7 @@ import (
 // Window functions and CASE keep this query portable across PostgreSQL/MySQL 8.
 // Terminal failures override partial HTTP output; WS connection errors retain
 // already completed turns. No request-count cap truncates the rolling hour.
-func accountMetricSnapshotsSQL(count int, mysql bool) string {
+func accountMetricRequestRowsSQL(count int, mysql bool) string {
 	ids := strings.TrimSuffix(strings.Repeat("?,", count), ",")
 	localID, clientID := "'local:' || e.request_id", "'client:' || e.client_request_id"
 	if mysql {
@@ -31,7 +31,7 @@ func accountMetricSnapshotsSQL(count int, mysql bool) string {
    AND COALESCE(e.is_business_limited,FALSE)=FALSE AND e.error_owner='provider'
    AND COALESCE(NULLIF(e.upstream_status_code,0),e.status_code,0)>=400
 ), errors AS (SELECT * FROM error_rows WHERE metric_rank=1), usage_rows AS (
- SELECT ul.account_id,ul.input_tokens,ul.image_input_tokens,ul.cache_creation_tokens,ul.cache_read_tokens,
+ SELECT ul.id,ul.created_at,ul.account_id,ul.input_tokens,ul.image_input_tokens,ul.cache_creation_tokens,ul.cache_read_tokens,
  ul.first_token_ms,ul.duration_ms,ul.request_type,ul.stream,ul.openai_ws_mode,
  ROW_NUMBER() OVER (PARTITION BY ul.account_id,COALESCE(ul.api_key_id,0),NULLIF(ul.request_id,''),
    CASE WHEN NULLIF(ul.request_id,'') IS NULL THEN ul.id ELSE 0 END
@@ -45,7 +45,11 @@ func accountMetricSnapshotsSQL(count int, mysql bool) string {
        AND COALESCE(e.request_type,0)<>3
        AND NULLIF(ul.request_id,'') IN (NULLIF(e.request_id,''),NULLIF(e.client_request_id,''),%s,%s)
    ))
-), measurements AS (
+)`, ids, ids, localID, clientID)
+}
+
+func accountMetricSnapshotsSQL(count int, mysql bool) string {
+	return accountMetricRequestRowsSQL(count, mysql) + `, measurements AS (
  SELECT ul.*,
    (CASE WHEN input_tokens-COALESCE(image_input_tokens,0)>0 THEN input_tokens-COALESCE(image_input_tokens,0) ELSE 0 END)
      + cache_creation_tokens + cache_read_tokens AS prompt_tokens,
@@ -67,7 +71,7 @@ func accountMetricSnapshotsSQL(count int, mysql bool) string {
 )
 SELECT account_id,SUM(success),SUM(failure),
  SUM(cached)*1.0/NULLIF(SUM(prompt),0),SUM(cache_sample),AVG(ttft),COUNT(ttft),AVG(duration),COUNT(duration)
-FROM observations GROUP BY account_id`, ids, ids, localID, clientID)
+FROM observations GROUP BY account_id`
 }
 
 func (r *accountMetricRepository) GetAccountMetricSnapshot(ctx context.Context, accountID int64, start, end time.Time) (*service.AccountMetricSnapshot, error) {

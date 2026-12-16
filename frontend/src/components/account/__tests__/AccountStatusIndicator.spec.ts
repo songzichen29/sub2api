@@ -1,3 +1,4 @@
+import { nextTick, ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import AccountStatusIndicator from '../AccountStatusIndicator.vue'
@@ -51,6 +52,23 @@ function makeAccount(overrides: Partial<Account>): Account {
 }
 
 describe('AccountStatusIndicator', () => {
+  it('共享时钟到期后自动解除限流、过载和临时暂停，无需更新账号对象', async () => {
+    const now = ref(new Date('2026-01-01T10:00:00Z'))
+    const wrapper = mount(AccountStatusIndicator, {
+      props: { account: makeAccount({
+        rate_limit_reset_at: '2026-01-01T10:00:01Z',
+        overload_until: '2026-01-01T10:00:02Z',
+        temp_unschedulable_until: '2026-01-01T10:00:03Z'
+      }) },
+      global: { provide: { accountStatusNow: now }, stubs: { Icon: true } }
+    })
+    for (const status of ['rateLimited', 'overloaded', 'tempUnschedulable', 'active']) {
+      expect(wrapper.text()).toContain(`admin.accounts.status.${status}`)
+      now.value = new Date(now.value.getTime() + 1000)
+      await nextTick()
+    }
+  })
+
   it('Claude 5 系列模型限流时显示 Opus 和 Sonnet 的短别名', () => {
     const wrapper = mount(AccountStatusIndicator, {
       props: {

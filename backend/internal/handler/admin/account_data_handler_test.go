@@ -542,6 +542,29 @@ func TestExportData_IncludesTagsAndGroupIDs(t *testing.T) {
 	require.Equal(t, []int64{5, 7}, resp.Data.Accounts[0].GroupIDs)
 }
 
+func TestAccountDataRoundTripPreservesScheduling(t *testing.T) {
+	router, svc := setupAccountDataRouter()
+	factor := 37
+	svc.accounts = []service.Account{{
+		ID: 24, Name: "paused", Platform: service.PlatformOpenAI, Type: service.AccountTypeOAuth,
+		Credentials: map[string]any{"token": "x"}, Concurrency: 2, Status: "inactive", Schedulable: false, LoadFactor: &factor,
+	}}
+	export := httptest.NewRecorder()
+	router.ServeHTTP(export, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/data", nil))
+	require.Equal(t, http.StatusOK, export.Code)
+	imported := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/accounts/data", export.Body)
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(imported, req)
+	require.Equal(t, http.StatusOK, imported.Code)
+	require.Len(t, svc.createdAccounts, 1)
+	got := svc.createdAccounts[0]
+	require.Equal(t, "inactive", got.Status)
+	require.NotNil(t, got.Schedulable)
+	require.False(t, *got.Schedulable)
+	require.Equal(t, &factor, got.LoadFactor)
+}
+
 func TestExportData_EmptyTagsAndGroups_OmittedFromJSON(t *testing.T) {
 	router, adminSvc := setupAccountDataRouter()
 

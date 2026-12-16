@@ -231,6 +231,7 @@ func TestBulkUpdateAcceptsFilterTargetRequest(t *testing.T) {
 			"group":        "12",
 			"privacy_mode": "blocked",
 			"search":       "bulk-target",
+			"tags":         []string{" VIP ", "vip", "beta"},
 		},
 		"schedulable": true,
 	})
@@ -240,6 +241,7 @@ func TestBulkUpdateAcceptsFilterTargetRequest(t *testing.T) {
 	router.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, []string{"vip", "beta"}, adminSvc.lastBulkUpdateAccountInput.Filters.Tags)
 	var resp map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	require.Equal(t, float64(0), resp["code"])

@@ -95,7 +95,7 @@
         >
           <Icon name="exclamationTriangle" size="xs" :stroke-width="2" />
           {{ t('admin.accounts.status.creditsExhausted') }}
-          <span class="text-[10px] opacity-70">{{ formatCountdown(item.reset_at) }}</span>
+          <span class="text-[10px] opacity-70">{{ formatCountdown(item.reset_at, accountStatusNow) }}</span>
         </span>
         <!-- 正在走积分（模型限流但积分可用）-->
         <span
@@ -104,7 +104,7 @@
         >
           <span>⚡</span>
           {{ formatScopeName(item.model) }}
-          <span class="text-[10px] opacity-70">{{ formatCountdown(item.reset_at) }}</span>
+          <span class="text-[10px] opacity-70">{{ formatCountdown(item.reset_at, accountStatusNow) }}</span>
         </span>
         <!-- 普通模型限流 -->
         <span
@@ -113,7 +113,7 @@
         >
           <Icon name="exclamationTriangle" size="xs" :stroke-width="2" />
           {{ formatScopeName(item.model) }}
-          <span class="text-[10px] opacity-70">{{ formatCountdown(item.reset_at) }}</span>
+          <span class="text-[10px] opacity-70">{{ formatCountdown(item.reset_at, accountStatusNow) }}</span>
         </span>
         <!-- Tooltip -->
         <div
@@ -155,13 +155,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject, ref } from 'vue'
+import { isAccountQuotaExceeded } from '@/utils/accountQuota'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { Account } from '@/types'
 import { formatCountdown, formatDateTime, formatDateTimeToMinute, formatCountdownWithSuffix, formatTime } from '@/utils/format'
 
 const { t } = useI18n()
+const accountStatusNow = inject('accountStatusNow', () => ref(new Date()), true)
 
 const props = defineProps<{
   account: Account
@@ -174,7 +176,7 @@ const emit = defineEmits<{
 // Computed: is rate limited (429)
 const isRateLimited = computed(() => {
   if (!props.account.rate_limit_reset_at) return false
-  return new Date(props.account.rate_limit_reset_at) > new Date()
+  return new Date(props.account.rate_limit_reset_at) > accountStatusNow.value
 })
 
 type AccountModelStatusItem = {
@@ -189,10 +191,10 @@ const activeModelStatuses = computed<AccountModelStatusItem[]>(() => {
   const modelLimits = extra?.model_rate_limits as
     | Record<string, { rate_limited_at: string; rate_limit_reset_at: string }>
     | undefined
-  const now = new Date()
   const items: AccountModelStatusItem[] = []
 
   if (!modelLimits) return items
+  const now = accountStatusNow.value
 
   // 检查 AICredits key 是否生效（积分是否耗尽）
   const aiCreditsEntry = modelLimits['AICredits']
@@ -268,13 +270,13 @@ const formatScopeName = (scope: string): string => {
 // Computed: is overloaded (529)
 const isOverloaded = computed(() => {
   if (!props.account.overload_until) return false
-  return new Date(props.account.overload_until) > new Date()
+  return new Date(props.account.overload_until) > accountStatusNow.value
 })
 
 // Computed: is temp unschedulable
 const isTempUnschedulable = computed(() => {
   if (!props.account.temp_unschedulable_until) return false
-  return new Date(props.account.temp_unschedulable_until) > new Date()
+  return new Date(props.account.temp_unschedulable_until) > accountStatusNow.value
 })
 
 // Computed: has error status
@@ -282,19 +284,11 @@ const hasError = computed(() => {
   return props.account.status === 'error'
 })
 
-const isQuotaExceeded = computed(() => {
-  const exceeded = (used?: number | null, limit?: number | null) =>
-    typeof limit === 'number' && limit > 0 && typeof used === 'number' && used >= limit
-  return (
-    exceeded(props.account.quota_used, props.account.quota_limit) ||
-    exceeded(props.account.quota_daily_used, props.account.quota_daily_limit) ||
-    exceeded(props.account.quota_weekly_used, props.account.quota_weekly_limit)
-  )
-})
+const isQuotaExceeded = computed(() => isAccountQuotaExceeded(props.account))
 
 // Computed: countdown text for rate limit (429)
 const rateLimitCountdown = computed(() => {
-  return formatCountdown(props.account.rate_limit_reset_at)
+  return formatCountdown(props.account.rate_limit_reset_at, accountStatusNow.value)
 })
 
 const rateLimitResumeText = computed(() => {
@@ -304,7 +298,7 @@ const rateLimitResumeText = computed(() => {
 
 // Computed: countdown text for overload (529)
 const overloadCountdown = computed(() => {
-  return formatCountdownWithSuffix(props.account.overload_until)
+  return formatCountdownWithSuffix(props.account.overload_until, accountStatusNow.value)
 })
 
 // Computed: status badge class

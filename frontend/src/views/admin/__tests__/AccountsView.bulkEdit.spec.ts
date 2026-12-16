@@ -105,9 +105,10 @@ const ProbeDataTableStub = {
 
 const AccountBulkActionsBarStub = {
   props: ['selectedIds'],
-  emits: ['edit-filtered', 'probe-upstream-billing'],
+  emits: ['edit-filtered', 'edit-selected', 'probe-upstream-billing'],
   template: `
     <div>
+      <button data-test="edit-selected" @click="$emit('edit-selected')">edit selected</button>
       <button data-test="edit-filtered" @click="$emit('edit-filtered')">edit filtered</button>
       <button data-test="probe-upstream-billing" @click="$emit('probe-upstream-billing')">probe</button>
     </div>
@@ -121,7 +122,7 @@ const PaginationStub = {
 
 const BulkEditAccountModalStub = {
   props: ['show', 'target'],
-  template: '<div data-test="bulk-edit-modal" :data-show="String(show)" :data-target-mode="target?.mode ?? \'\'"></div>'
+  template: '<div data-test="bulk-edit-modal" :data-platforms="target?.selectedPlatforms" :data-types="target?.selectedTypes" :data-show="String(show)" :data-target-mode="target?.mode ?? \'\'"></div>'
 }
 
 describe('admin AccountsView bulk edit scope', () => {
@@ -204,11 +205,16 @@ describe('admin AccountsView bulk edit scope', () => {
     })
 
     await flushPromises()
+    listAccounts
+      .mockResolvedValueOnce({ items: [{ id: 1, type: 'apikey', platform: 'openai' }], total: 2, pages: 2 })
+      .mockResolvedValueOnce({ items: [{ id: 2, type: 'oauth', platform: 'anthropic' }], total: 2, pages: 2 })
     await wrapper.get('[data-test="edit-filtered"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-show')).toBe('true')
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-target-mode')).toBe('filtered')
+    expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-platforms')).toBe('openai,anthropic')
+    expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-types')).toBe('apikey,oauth')
   })
 
   it('renders the created_at column by default', async () => {
@@ -361,7 +367,7 @@ describe('admin AccountsView bulk edit scope', () => {
     })
     listAccounts
       .mockResolvedValueOnce({ items: [account(7)], total: 2, page: 1, page_size: 1, pages: 2 })
-      .mockResolvedValueOnce({ items: [account(11)], total: 2, page: 2, page_size: 1, pages: 2 })
+      .mockResolvedValueOnce({ items: [{ ...account(11), platform: 'anthropic', type: 'oauth' }], total: 2, page: 2, page_size: 1, pages: 2 })
 
     const wrapper = mount(AccountsView, {
       global: {
@@ -403,6 +409,9 @@ describe('admin AccountsView bulk edit scope', () => {
     await wrapper.get('[data-test="next-page"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-test="select-row"] input').trigger('change')
+    await wrapper.get('[data-test="edit-selected"]').trigger('click')
+    expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-platforms')).toBe('openai,anthropic')
+    expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-types')).toBe('apikey,oauth')
     await wrapper.get('[data-test="probe-upstream-billing"]').trigger('click')
     await flushPromises()
 

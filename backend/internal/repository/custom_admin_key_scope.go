@@ -51,6 +51,11 @@ func (r *accountRepository) ScopedAdminList(ctx context.Context, p pagination.Pa
 		}
 		q.Where(dbaccount.Or(matches...))
 	}
+	if status == service.StatusActive {
+		if err := excludeExhaustedAccountQuotas(ctx, q); err != nil {
+			return nil, 0, err
+		}
+	}
 	total, err := q.Clone().Count(ctx)
 	if err != nil {
 		return nil, 0, err

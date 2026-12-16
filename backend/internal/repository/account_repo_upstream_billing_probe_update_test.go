@@ -364,6 +364,51 @@ func TestBulkUpdateMySQLReplacesModelMappingInsteadOfMergingOldModels(t *testing
 	require.Equal(t, int64(28), exec.execArgs[0][3])
 }
 
+func TestBulkUpdateMySQLReplacesCompactMappingAndHeaders(t *testing.T) {
+	exec := &recordingSQLExecutor{result: rowsAffectedResult(1)}
+	repo := newAccountRepositoryWithSQL(nil, exec, nil)
+	clear := 0
+	_, err := repo.bulkUpdateMySQL(context.Background(), []int64{27}, service.AccountBulkUpdate{
+		LoadFactor: &clear,
+		Credentials: map[string]interface{}{
+			"compact_model_mapping": map[string]string{},
+			"header_overrides":      map[string]string{"X-Test": "new"},
+		},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, exec.execQueries)
+	query := normalizeSQLWhitespace(exec.execQueries[0])
+	require.Contains(t, query, "load_factor = NULL")
+	require.Contains(t, query, "JSON_SET(JSON_SET(JSON_MERGE_PATCH(")
+	require.Contains(t, query, "'$.compact_model_mapping', CAST(? AS JSON)), '$.header_overrides', CAST(? AS JSON))")
+	require.JSONEq(t, `{}`, string(exec.execArgs[0][0].([]byte)))
+	require.JSONEq(t, `{}`, string(exec.execArgs[0][1].([]byte)))
+	require.JSONEq(t, `{"X-Test":"new"}`, string(exec.execArgs[0][2].([]byte)))
+}
+
+func TestBulkUpdateMySQLProbeAcceptsOtherAPIKeyPlatforms(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.MySQL, db)))
+	t.Cleanup(func() { _ = client.Close() })
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT id, platform, type FROM accounts .* FOR UPDATE`).WithArgs(int64(27), int64(28)).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "platform", "type"}).
+			AddRow(27, service.PlatformAnthropic, service.AccountTypeAPIKey).
+			AddRow(28, service.PlatformGemini, service.AccountTypeAPIKey))
+	mock.ExpectExec(`UPDATE accounts SET extra = .* WHERE id IN \(\?,\?\) AND deleted_at IS NULL AND type = \?`).
+		WithArgs(sqlmock.AnyArg(), int64(27), int64(28), service.AccountTypeAPIKey).
+		WillReturnResult(sqlmock.NewResult(0, 2))
+	mock.ExpectExec("INSERT INTO scheduler_outbox").WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
+	enabled := true
+	repo := newAccountRepositoryWithSQL(client, db, nil)
+	rows, err := repo.BulkUpdate(context.Background(), []int64{27, 28}, service.AccountBulkUpdate{ProbeEnabled: &enabled})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), rows)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestBulkUpdateMySQLKeepsMergeSemanticsWithoutModelMapping(t *testing.T) {
 	exec := &recordingSQLExecutor{result: rowsAffectedResult(1)}
 	repo := newAccountRepositoryWithSQL(nil, exec, nil)

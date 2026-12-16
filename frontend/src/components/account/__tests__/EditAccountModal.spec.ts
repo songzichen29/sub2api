@@ -336,6 +336,34 @@ function mountModal(account = buildAccount(), renderGroupSelector = false) {
 }
 
 describe('EditAccountModal', () => {
+  it('保留显式关闭，拦截非法重试码，支持中文逗号和恢复默认值', async () => {
+    const account = buildAccount()
+    account.credentials.pool_mode = true
+    account.credentials.pool_mode_retry_status_codes = []
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const form = wrapper.get('form#edit-account-form')
+    await form.trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0][1].credentials.pool_mode_retry_status_codes).toEqual([])
+    const field = wrapper.getComponent({ name: 'PoolRetryStatusCodes' })
+    await field.get('input[type="checkbox"]').setValue(false)
+    const input = field.get('input[type="text"]')
+    await input.setValue('429，600')
+    await form.trigger('submit.prevent')
+    expect(field.get('[role="alert"]').exists()).toBe(true)
+    expect(updateAccountMock).toHaveBeenCalledOnce()
+    await input.setValue('503，429 503')
+    await form.trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[1][1].credentials.pool_mode_retry_status_codes).toEqual([429, 503])
+    await input.setValue('')
+    await form.trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[2][1].credentials).not.toHaveProperty('pool_mode_retry_status_codes')
+  })
+
   it('preserves saved keys and submits only explicit per-key changes with the original revision', async () => {
     const account = buildAccount()
     delete account.credentials.api_key

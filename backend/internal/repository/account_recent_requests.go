@@ -2,8 +2,6 @@ package repository
 
 import (
 	"context"
-	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -16,17 +14,10 @@ func (r *accountMetricRepository) GetAccountRecentRequests(ctx context.Context, 
 	if len(ids) == 0 {
 		return result, nil
 	}
-	in := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	query := fmt.Sprintf(`WITH candidates AS (
- SELECT account_id,created_at,id,0 AS failed
- FROM usage_logs WHERE account_id IN (%s) AND created_at>=? AND created_at<?
- AND COALESCE(request_type,0) NOT IN (4,6)
- AND (actual_cost>0 OR input_tokens>0 OR output_tokens>0 OR cache_creation_tokens>0 OR cache_read_tokens>0)
+	query := accountMetricRequestRowsSQL(len(ids), r.mysql) + `, candidates AS (
+ SELECT account_id,created_at,id,0 AS failed FROM usage_rows WHERE metric_rank=1
  UNION ALL
- SELECT account_id,created_at,id,1 AS failed
- FROM ops_error_logs WHERE account_id IN (%s) AND created_at>=? AND created_at<?
- AND COALESCE(is_count_tokens,FALSE)=FALSE AND COALESCE(request_type,0) NOT IN (4,6)
- AND COALESCE(NULLIF(upstream_status_code,0),status_code,0)>=400
+ SELECT account_id,created_at,id,1 AS failed FROM errors
 ), ranked AS (
  SELECT account_id,created_at,id,failed,
  ROW_NUMBER() OVER (PARTITION BY account_id ORDER BY created_at DESC, id DESC, failed DESC) AS position_in_account
@@ -40,7 +31,7 @@ FROM ranked r
 LEFT JOIN usage_logs u ON r.failed=0 AND r.id=u.id
 LEFT JOIN ops_error_logs e ON r.failed=1 AND r.id=e.id
 WHERE r.position_in_account<=10
-ORDER BY r.account_id,r.position_in_account`, in, in)
+ORDER BY r.account_id,r.position_in_account`
 	args := make([]any, 0, 2*(len(ids)+2))
 	for range 2 {
 		for _, id := range ids {

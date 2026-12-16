@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	dbent "github.com/Wei-Shaw/sub2api/ent"
+	dbaccount "github.com/Wei-Shaw/sub2api/ent/account"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -534,6 +536,12 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Status:      StatusActive,
 		Schedulable: true,
 		Tags:        nil,
+	}
+	if input.Status != "" {
+		account.Status = input.Status
+	}
+	if input.Schedulable != nil {
+		account.Schedulable = *input.Schedulable
 	}
 	if input.Tags != nil {
 		normalizedTags, err := NormalizeAccountTags(input.Tags)
@@ -1277,6 +1285,15 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		input.AccountIDs = accountIDs
 	}
 
+	seen := make(map[int64]struct{}, len(input.AccountIDs))
+	ids := make([]int64, 0, len(input.AccountIDs))
+	for _, id := range input.AccountIDs {
+		if _, exists := seen[id]; !exists {
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+		}
+	}
+	input.AccountIDs = ids
 	result := &BulkUpdateAccountsResult{
 		SuccessIDs: make([]int64, 0, len(input.AccountIDs)),
 		FailedIDs:  make([]int64, 0, len(input.AccountIDs)),
@@ -1511,13 +1528,10 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		repoUpdates.RateMultiplier = input.RateMultiplier
 	}
 	if input.LoadFactor != nil {
-		if *input.LoadFactor <= 0 {
-			repoUpdates.LoadFactor = nil // 0 或负数表示清除
-		} else if *input.LoadFactor > 10000 {
+		if *input.LoadFactor > 10000 {
 			return nil, errors.New("load_factor must be <= 10000")
-		} else {
-			repoUpdates.LoadFactor = input.LoadFactor
 		}
+		repoUpdates.LoadFactor = input.LoadFactor
 	}
 	if input.Status != "" {
 		repoUpdates.Status = &input.Status
@@ -1535,7 +1549,27 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		return nil, err
 	}
 
-	// Run bulk update for column/jsonb fields first.
+	// 基础配置、影子账号代理和分组必须一起提交。锁定实际目标，不能用
+	// MySQL 的 changed rows 判断是否存在（同值更新也可能返回 0）。
+	var ownedTx *dbent.Tx
+	if s.entClient != nil && dbent.TxFromContext(ctx) == nil {
+		ownedTx, err = s.entClient.Tx(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = ownedTx.Rollback() }()
+		ctx = dbent.NewTxContext(ctx, ownedTx)
+	}
+	if tx := dbent.TxFromContext(ctx); tx != nil {
+		locked, err := tx.Client().Account.Query().Where(dbaccount.IDIn(ids...), dbaccount.DeletedAtIsNil()).Order(dbaccount.ByID()).ForUpdate().IDs(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(locked) != len(ids) {
+			return nil, ErrAccountNotFound
+		}
+	}
+
 	if _, err := s.accountRepo.BulkUpdate(ctx, input.AccountIDs, repoUpdates); err != nil {
 		return nil, err
 	}
@@ -1553,25 +1587,22 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		}
 	}
 
-	// Handle group bindings per account (requires individual operations).
-	for _, accountID := range input.AccountIDs {
-		entry := BulkUpdateAccountResult{AccountID: accountID}
-
-		if input.GroupIDs != nil {
-			if err := s.accountRepo.BindGroups(ctx, accountID, *input.GroupIDs); err != nil {
-				entry.Success = false
-				entry.Error = err.Error()
-				result.Failed++
-				result.FailedIDs = append(result.FailedIDs, accountID)
-				result.Results = append(result.Results, entry)
-				continue
+	if input.GroupIDs != nil {
+		for _, id := range ids {
+			if err := s.accountRepo.BindGroups(ctx, id, *input.GroupIDs); err != nil {
+				return nil, fmt.Errorf("bind groups for account %d: %w", id, err)
 			}
 		}
-
-		entry.Success = true
-		result.Success++
-		result.SuccessIDs = append(result.SuccessIDs, accountID)
-		result.Results = append(result.Results, entry)
+	}
+	if ownedTx != nil {
+		if err := ownedTx.Commit(); err != nil {
+			return nil, err
+		}
+	}
+	result.Success = len(ids)
+	result.SuccessIDs = ids
+	for _, id := range ids {
+		result.Results = append(result.Results, BulkUpdateAccountResult{AccountID: id, Success: true})
 	}
 
 	return result, nil
@@ -1676,10 +1707,10 @@ func (s *adminServiceImpl) resolveBulkUpdateTargetIDs(ctx context.Context, filte
 			filters.Status,
 			filters.Search,
 			groupID,
-			filters.PrivacyMode,
-			"",
-			"",
-			nil,
+			strings.TrimSpace(filters.PrivacyMode),
+			"id",
+			"asc",
+			filters.Tags,
 		)
 		if err != nil {
 			return nil, err
@@ -1725,13 +1756,15 @@ func (s *adminServiceImpl) ClearAccountError(ctx context.Context, id int64) (*Ac
 	if err != nil {
 		return nil, err
 	}
-	if current != nil && current.IsOllamaCloud() && current.Schedulable && !ollamaCloudSchedulableBySave(current) {
-		if err := validateOllamaCloudAccountModelPricingGate(s.billingService, current); err != nil {
+	if current.Status == StatusError {
+		if current.IsOllamaCloud() && current.Schedulable {
+			if err := validateOllamaCloudAccountModelPricingGate(s.billingService, current); err != nil {
+				return nil, err
+			}
+		}
+		if err := s.accountRepo.ClearError(ctx, id); err != nil {
 			return nil, err
 		}
-	}
-	if err := s.accountRepo.ClearError(ctx, id); err != nil {
-		return nil, err
 	}
 	if err := s.accountRepo.ClearRateLimit(ctx, id); err != nil {
 		return nil, err

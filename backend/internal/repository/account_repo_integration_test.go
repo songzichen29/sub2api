@@ -1141,10 +1141,15 @@ func (s *AccountRepoSuite) TestSetError() {
 	s.Require().NoError(err)
 	s.Require().Equal(service.StatusError, got.Status)
 	s.Require().Equal("something went wrong", got.ErrorMessage)
-	s.Require().False(got.Schedulable)
+	s.Require().True(got.Schedulable)
+	s.Require().False(got.IsSchedulable())
+	s.Require().NoError(s.repo.ClearError(s.ctx, account.ID))
+	got, err = s.repo.GetByID(s.ctx, account.ID)
+	s.Require().NoError(err)
+	s.Require().True(got.IsSchedulable())
 }
 
-func (s *AccountRepoSuite) TestUpdateErrorStatusUnschedulesAccount() {
+func (s *AccountRepoSuite) TestUpdateErrorBlocksSchedulingWithoutChangingSwitch() {
 	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "acc-update-err", Status: service.StatusActive, Schedulable: true})
 	account.Status = service.StatusError
 	account.ErrorMessage = "token revoked"
@@ -1156,7 +1161,25 @@ func (s *AccountRepoSuite) TestUpdateErrorStatusUnschedulesAccount() {
 	s.Require().NoError(err)
 	s.Require().Equal(service.StatusError, got.Status)
 	s.Require().Equal("token revoked", got.ErrorMessage)
-	s.Require().False(got.Schedulable)
+	s.Require().True(got.Schedulable)
+	s.Require().False(got.IsSchedulable())
+	s.Require().NoError(s.repo.ClearError(s.ctx, account.ID))
+	got, err = s.repo.GetByID(s.ctx, account.ID)
+	s.Require().NoError(err)
+	s.Require().True(got.IsSchedulable())
+}
+
+func (s *AccountRepoSuite) TestRecoveryPreservesManualPauseAndInactiveStatus() {
+	for _, status := range []string{service.StatusActive, "inactive"} {
+		a := mustCreateAccount(s.T(), s.client, &service.Account{Name: "paused-" + status, Status: status})
+		s.Require().NoError(s.repo.SetSchedulable(s.ctx, a.ID, false))
+		s.Require().NoError(s.repo.SetError(s.ctx, a.ID, "late failure"))
+		s.Require().NoError(s.repo.ClearError(s.ctx, a.ID))
+		got, err := s.repo.GetByID(s.ctx, a.ID)
+		s.Require().NoError(err)
+		s.Require().Equal(status, got.Status)
+		s.Require().False(got.Schedulable)
+	}
 }
 
 func (s *AccountRepoSuite) TestClearError_SyncSchedulerSnapshotOnRecovery() {

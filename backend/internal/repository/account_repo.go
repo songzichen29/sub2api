@@ -764,11 +764,6 @@ func (r *accountRepository) updateLockedAccount(
 	}
 	account.Extra = extra
 
-	schedulable := account.Schedulable
-	if account.Status == service.StatusError {
-		schedulable = false
-	}
-
 	builder := client.Account.UpdateOneID(account.ID).
 		SetPlatform(account.Platform).
 		SetType(account.Type).
@@ -779,7 +774,7 @@ func (r *accountRepository) updateLockedAccount(
 		SetPriority(account.Priority).
 		SetStatus(account.Status).
 		SetErrorMessage(account.ErrorMessage).
-		SetSchedulable(schedulable).
+		SetSchedulable(account.Schedulable).
 		SetAutoPauseOnExpired(account.AutoPauseOnExpired)
 
 	if settings.SetName {
@@ -1414,21 +1409,10 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 	if status != "" {
 		switch status {
 		case service.StatusActive:
-			q = q.Where(
-				dbaccount.StatusEQ(status),
-				dbaccount.SchedulableEQ(true),
-				dbaccount.Or(
-					dbaccount.RateLimitResetAtIsNil(),
-					dbaccount.RateLimitResetAtLTE(time.Now()),
-				),
-				dbpredicate.Account(func(s *entsql.Selector) {
-					col := s.C("temp_unschedulable_until")
-					s.Where(entsql.Or(
-						entsql.IsNull(col),
-						entsql.LTE(col, entsql.Expr("NOW()")),
-					))
-				}),
-			)
+			now := time.Now()
+			q = q.Where(dbaccount.StatusEQ(status), dbaccount.SchedulableEQ(true), tempUnschedulablePredicate(), notExpiredPredicate(now),
+				dbaccount.Or(dbaccount.OverloadUntilIsNil(), dbaccount.OverloadUntilLTE(now)),
+				dbaccount.Or(dbaccount.RateLimitResetAtIsNil(), dbaccount.RateLimitResetAtLTE(now)))
 		case "rate_limited":
 			q = q.Where(
 				dbaccount.StatusEQ(service.StatusActive),
@@ -1479,9 +1463,7 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 				dbaccount.NotesContainsFold(search),
 				dbpredicate.Account(func(s *entsql.Selector) {
 					s.Where(entsql.P(func(b *entsql.Builder) {
-						b.WriteString("LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(").
-							Ident(s.C(dbaccount.FieldExtra)).
-							WriteString(", '$.email_address')), '')) LIKE ")
+						b.WriteString("LOWER(COALESCE(" + scopedJSONField(s, dbaccount.FieldExtra, "email_address", true) + ", '')) LIKE ")
 						b.Arg("%" + strings.ToLower(search) + "%")
 					}))
 				}),
@@ -1510,6 +1492,29 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 	return q
 }
 
+// 按网关的时区、固定/滚动周期规则判断额度。只投影设置了限额的候选，
+// 在分页和计数之前排除超额账号，避免出现空页或批量目标错位。
+func excludeExhaustedAccountQuotas(ctx context.Context, q *dbent.AccountQuery) error {
+	rows, err := q.Clone().Where(func(s *entsql.Selector) {
+		extra := s.C(dbaccount.FieldExtra)
+		s.Where(entsql.Or(sqljson.HasKey(extra, sqljson.Path("quota_limit")), sqljson.HasKey(extra, sqljson.Path("quota_daily_limit")), sqljson.HasKey(extra, sqljson.Path("quota_weekly_limit"))))
+	}).Select(dbaccount.FieldID, dbaccount.FieldType, dbaccount.FieldExtra).All(ctx)
+	if err != nil {
+		return err
+	}
+	var excluded []int64
+	for _, row := range rows {
+		a := service.Account{Type: row.Type, Extra: row.Extra}
+		if a.SupportsAccountQuota() && a.IsQuotaExceeded() {
+			excluded = append(excluded, row.ID)
+		}
+	}
+	if len(excluded) > 0 {
+		q.Where(dbaccount.IDNotIn(excluded...))
+	}
+	return nil
+}
+
 func (r *accountRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, platform, accountType, status, search string, groupID int64, privacyMode string, tags []string) ([]service.Account, *pagination.PaginationResult, error) {
 	q := r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode)
 
@@ -1525,6 +1530,11 @@ func (r *accountRepository) ListWithFilters(ctx context.Context, params paginati
 		}))
 	}
 
+	if status == service.StatusActive {
+		if err := excludeExhaustedAccountQuotas(ctx, q); err != nil {
+			return nil, nil, err
+		}
+	}
 	// Clone before Count so interceptor-appended predicates (SoftDeleteMixin deleted_at IS NULL) do not pollute the subsequent list query.
 	total, err := q.Clone().Count(ctx)
 	if err != nil {
@@ -1920,13 +1930,13 @@ func (r *accountRepository) BatchUpdateLastUsed(ctx context.Context, updates map
 }
 
 func (r *accountRepository) SetError(ctx context.Context, id int64, errorMsg string) error {
-	_, err := r.client.Account.Update().
-		Where(dbaccount.IDEQ(id)).
+	// 错误状态本身阻止调度。保留管理员的开关，迟到的错误也不能覆盖手动停用。
+	changed, err := r.client.Account.Update().
+		Where(dbaccount.IDEQ(id), dbaccount.StatusIn(service.StatusActive, service.StatusError)).
 		SetStatus(service.StatusError).
 		SetErrorMessage(errorMsg).
-		SetSchedulable(false).
 		Save(ctx)
-	if err != nil {
+	if err != nil || changed == 0 {
 		return err
 	}
 	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
@@ -2008,12 +2018,12 @@ func (r *accountRepository) ClearError(ctx context.Context, id int64) error {
 	if scoped := r.accountTransactionScope(ctx); scoped != r {
 		return scoped.ClearError(ctx, id)
 	}
-	_, err := r.client.Account.Update().
-		Where(dbaccount.IDEQ(id)).
+	changed, err := r.client.Account.Update().
+		Where(dbaccount.IDEQ(id), dbaccount.StatusEQ(service.StatusError)).
 		SetStatus(service.StatusActive).
 		SetErrorMessage("").
 		Save(ctx)
-	if err != nil {
+	if err != nil || changed == 0 {
 		return err
 	}
 	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
@@ -2097,62 +2107,39 @@ func (r *accountRepository) BindGroups(ctx context.Context, accountID int64, gro
 	if adminaccess.RestrictedFromContext(ctx) != nil {
 		return r.scopedAdminBindGroups(ctx, accountID, groupIDs)
 	}
+	tx := dbent.TxFromContext(ctx)
+	if tx == nil {
+		owned, err := r.client.Tx(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = owned.Rollback() }()
+		if err := r.BindGroups(dbent.NewTxContext(ctx, owned), accountID, groupIDs); err != nil {
+			return err
+		}
+		return owned.Commit()
+	}
 	existingGroupIDs, err := r.loadAccountGroupIDs(ctx, accountID)
 	if err != nil {
 		return err
 	}
-	// 使用事务保证删除旧绑定与创建新绑定的原子性
-	tx, err := r.client.Tx(ctx)
-	if err != nil && !errors.Is(err, dbent.ErrTxStarted) {
+	if err := lockLiveGroups(ctx, r.client, groupIDs); err != nil {
 		return err
 	}
-
-	var txClient *dbent.Client
-	if err == nil {
-		defer func() { _ = tx.Rollback() }()
-		txClient = tx.Client()
-	} else {
-		// 已处于外部事务中（ErrTxStarted），复用当前 client
-		txClient = r.client
-	}
-	if err := lockLiveGroups(ctx, txClient, groupIDs); err != nil {
+	if _, err := r.client.AccountGroup.Delete().Where(dbaccountgroup.AccountIDEQ(accountID)).Exec(ctx); err != nil {
 		return err
 	}
-
-	if _, err := txClient.AccountGroup.Delete().Where(dbaccountgroup.AccountIDEQ(accountID)).Exec(ctx); err != nil {
-		return err
-	}
-
-	if len(groupIDs) == 0 {
-		if tx != nil {
-			return tx.Commit()
+	if len(groupIDs) > 0 {
+		builders := make([]*dbent.AccountGroupCreate, 0, len(groupIDs))
+		for i, groupID := range groupIDs {
+			builders = append(builders, r.client.AccountGroup.Create().SetAccountID(accountID).SetGroupID(groupID).SetPriority(i+1))
 		}
-		return nil
-	}
-
-	builders := make([]*dbent.AccountGroupCreate, 0, len(groupIDs))
-	for i, groupID := range groupIDs {
-		builders = append(builders, txClient.AccountGroup.Create().
-			SetAccountID(accountID).
-			SetGroupID(groupID).
-			SetPriority(i+1),
-		)
-	}
-
-	if _, err := txClient.AccountGroup.CreateBulk(builders...).Save(ctx); err != nil {
-		return err
-	}
-
-	if tx != nil {
-		if err := tx.Commit(); err != nil {
+		if _, err := r.client.AccountGroup.CreateBulk(builders...).Save(ctx); err != nil {
 			return err
 		}
 	}
 	payload := buildSchedulerGroupPayload(mergeGroupIDs(existingGroupIDs, groupIDs))
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountGroupsChanged, &accountID, nil, payload); err != nil {
-		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue bind groups failed: account=%d err=%v", accountID, err)
-	}
-	return nil
+	return enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountGroupsChanged, &accountID, nil, payload)
 }
 
 func (r *accountRepository) ListSchedulable(ctx context.Context) ([]service.Account, error) {
@@ -3428,17 +3415,8 @@ func (r *accountRepository) bulkUpdatePostgres(ctx context.Context, ids []int64,
 			return 0, err
 		}
 	}
-	if rows > 0 && contextTx == nil {
-		shouldSync := false
-		if updates.Status != nil && (*updates.Status == service.StatusError || *updates.Status == service.StatusDisabled) {
-			shouldSync = true
-		}
-		if updates.Schedulable != nil && !*updates.Schedulable {
-			shouldSync = true
-		}
-		if shouldSync {
-			r.syncSchedulerAccountSnapshots(baseCtx, ids)
-		}
+	if rows > 0 && (updates.Priority != nil || updates.Status != nil || updates.Schedulable != nil) {
+		service.AfterAccountCommit(baseCtx, func(committed context.Context) { r.syncSchedulerAccountSnapshots(committed, ids) })
 	}
 	return rows, nil
 }
@@ -3495,35 +3473,29 @@ func (r *accountRepository) bulkUpdateMySQL(ctx context.Context, ids []int64, up
 	}
 	// JSON 需要合并而非覆盖，使用 raw SQL 保持旧行为。
 	if len(updates.Credentials) > 0 {
-		credentialPayload := updates.Credentials
-		modelMappingPayload, hasModelMapping := updates.Credentials["model_mapping"]
-		if hasModelMapping {
-			// Keep model_mapping out of the recursive merge payload. It is bound
-			// separately below so the whole nested object can be replaced.
-			credentialPayload = copyJSONMap(updates.Credentials)
-			delete(credentialPayload, "model_mapping")
+		// 这些配置由编辑器整体提交，递归合并会留下已删除的条目。
+		replaceKeys := []string{"model_mapping", "compact_model_mapping", "header_overrides"}
+		credentialPayload := copyJSONMap(updates.Credentials)
+		for _, key := range replaceKeys {
+			delete(credentialPayload, key)
 		}
 		payload, err := json.Marshal(credentialPayload)
 		if err != nil {
 			return 0, err
 		}
-		credentialPlaceholder := "?"
-		credentialExpression := "JSON_MERGE_PATCH(COALESCE(credentials, JSON_OBJECT()), CAST(" + credentialPlaceholder + " AS JSON))"
-		// JSON_MERGE_PATCH recursively merges nested objects. That is correct for
-		// independent credential fields, but wrong for model_mapping: the bulk
-		// editor sends the complete allowlist and omitted models must be removed.
-		// Replace the top-level mapping after the merge so MySQL matches the
-		// PostgreSQL JSONB concatenation semantics (including an explicit {}).
-		if hasModelMapping {
-			modelPayload, err := json.Marshal(modelMappingPayload)
+		args = append(args, payload)
+		credentialExpression := "JSON_MERGE_PATCH(COALESCE(credentials, JSON_OBJECT()), CAST(? AS JSON))"
+		for _, key := range replaceKeys {
+			value, provided := updates.Credentials[key]
+			if !provided {
+				continue
+			}
+			replacement, err := json.Marshal(value)
 			if err != nil {
 				return 0, err
 			}
-			modelPlaceholder := "?"
-			credentialExpression = "JSON_SET(" + credentialExpression + ", '$.model_mapping', CAST(" + modelPlaceholder + " AS JSON))"
-			args = append(args, payload, modelPayload)
-		} else {
-			args = append(args, payload)
+			credentialExpression = "JSON_SET(" + credentialExpression + ", '$." + key + "', CAST(? AS JSON))"
+			args = append(args, replacement)
 		}
 		setClauses = append(setClauses, "credentials = "+credentialExpression)
 	}
@@ -3576,8 +3548,8 @@ func (r *accountRepository) bulkUpdateMySQL(ctx context.Context, ids []int64, up
 	query := "UPDATE accounts SET " + joinClauses(setClauses, ", ") + " WHERE id IN (" + inClause + ") AND deleted_at IS NULL"
 	args = append(args, inArgs...)
 	if updates.ProbeEnabled != nil {
-		query += " AND platform = ? AND type = ?"
-		args = append(args, service.PlatformOpenAI, service.AccountTypeAPIKey)
+		query += " AND type = ?"
+		args = append(args, service.AccountTypeAPIKey)
 	}
 	baseCtx := ctx
 	contextTx := dbent.TxFromContext(ctx)
@@ -3625,22 +3597,8 @@ func (r *accountRepository) bulkUpdateMySQL(ctx context.Context, ids []int64, up
 			return 0, err
 		}
 	}
-	if rows > 0 && contextTx == nil {
-		// Priority affects every scheduling decision, including whether an
-		// existing sticky session may keep its current account. Publish it to
-		// the per-account snapshot immediately instead of waiting for outbox
-		// polling, otherwise a bulk priority edit can remain invisible on the
-		// hot path.
-		shouldSync := updates.Priority != nil
-		if updates.Status != nil && (*updates.Status == service.StatusError || *updates.Status == service.StatusDisabled) {
-			shouldSync = true
-		}
-		if updates.Schedulable != nil && !*updates.Schedulable {
-			shouldSync = true
-		}
-		if shouldSync {
-			r.syncSchedulerAccountSnapshots(baseCtx, ids)
-		}
+	if rows > 0 && (updates.Priority != nil || updates.Status != nil || updates.Schedulable != nil) {
+		service.AfterAccountCommit(baseCtx, func(committed context.Context) { r.syncSchedulerAccountSnapshots(committed, ids) })
 	}
 	return rows, nil
 }
@@ -3664,7 +3622,7 @@ func validateUpstreamBillingProbeBulkTargets(ctx context.Context, exec sqlExecut
 		if err := rows.Scan(&id, &platform, &accountType); err != nil {
 			return err
 		}
-		if platform != service.PlatformOpenAI || accountType != service.AccountTypeAPIKey {
+		if !service.IsUpstreamBillingProbeIdentity(platform, accountType) {
 			return service.ErrUpstreamBillingProbeAccountInvalid
 		}
 		matched++

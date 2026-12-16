@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"strconv"
 	"testing"
 	"time"
 
@@ -139,11 +140,11 @@ func verifyAccountMetricSnapshotSQL(t *testing.T, db *sql.DB, mysql bool) {
 
 	for i := 0; i < 12; i++ {
 		_, err = db.ExecContext(ctx, repo.query(`INSERT INTO usage_logs (id,account_id,model,request_id,actual_cost,created_at)
-		VALUES (?,20,'sample','recent',1,?)`), i+100, at.Add(time.Duration(i)*time.Minute))
+		VALUES (?,20,'sample',?,1,?)`), i+100, "recent-"+strconv.Itoa(i), at.Add(time.Duration(i)*time.Minute))
 		require.NoError(t, err)
 	}
-	_, err = db.ExecContext(ctx, repo.query(`INSERT INTO ops_error_logs (id,account_id,status_code,upstream_status_code,error_phase,request_id,created_at)
-	VALUES (200,20,502,429,'upstream','limited',?)`), at.Add(20*time.Minute))
+	_, err = db.ExecContext(ctx, repo.query(`INSERT INTO ops_error_logs (id,account_id,status_code,upstream_status_code,error_phase,request_id,error_owner,created_at)
+	VALUES (200,20,502,429,'upstream','limited','provider',?)`), at.Add(20*time.Minute))
 	require.NoError(t, err)
 	recent, err := repo.GetAccountRecentRequests(ctx, []int64{19, 20}, start.Add(time.Hour))
 	require.NoError(t, err)
@@ -152,6 +153,14 @@ func verifyAccountMetricSnapshotSQL(t *testing.T, db *sql.DB, mysql bool) {
 	require.Equal(t, 429, recent[20][0].StatusCode)
 	require.Equal(t, "sample", recent[20][1].Model)
 	require.Equal(t, at.Add(11*time.Minute), recent[20][1].CreatedAt.UTC())
-	require.NotEmpty(t, recent[19])
+	require.Len(t, recent[19], 3, "duplicate usage collapses, completed WS turn is retained")
+	terminal, err := repo.GetAccountRecentRequests(ctx, []int64{17}, start.Add(time.Hour))
+	require.NoError(t, err)
+	require.Len(t, terminal[17], 5)
+	statuses := make(map[string]int)
+	for _, row := range terminal[17] {
+		statuses[row.RequestID] = row.StatusCode
+	}
+	require.Equal(t, map[string]int{"success": 200, "billed-image": 200, "retried-success": 500, "failed-placeholder": 500, "error-only": 500}, statuses)
 	require.NotContains(t, recent, int64(17))
 }

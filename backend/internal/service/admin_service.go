@@ -443,6 +443,8 @@ type UpdateGroupInput struct {
 }
 
 type CreateAccountInput struct {
+	Status             string
+	Schedulable        *bool
 	ProxyMode          string // 受限写入在验权后选择代理。
 	Name               string
 	Notes              *string
@@ -529,6 +531,7 @@ type BulkUpdateAccountsInput struct {
 }
 
 type BulkUpdateAccountFilters struct {
+	Tags        []string
 	Platform    string
 	Type        string
 	Status      string

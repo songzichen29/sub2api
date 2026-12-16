@@ -242,12 +242,13 @@ type BulkUpdateAccountsRequest struct {
 }
 
 type BulkUpdateAccountFilters struct {
-	Platform    string `json:"platform"`
-	Type        string `json:"type"`
-	Status      string `json:"status"`
-	Group       string `json:"group"`
-	Search      string `json:"search"`
-	PrivacyMode string `json:"privacy_mode"`
+	Tags        []string `json:"tags"`
+	Platform    string   `json:"platform"`
+	Type        string   `json:"type"`
+	Status      string   `json:"status"`
+	Group       string   `json:"group"`
+	Search      string   `json:"search"`
+	PrivacyMode string   `json:"privacy_mode"`
 }
 
 // CheckMixedChannelRequest represents check mixed channel risk request
@@ -2464,6 +2465,14 @@ func (h *AccountHandler) BulkUpdate(c *gin.Context) {
 		response.BadRequest(c, "account_ids or filters is required")
 		return
 	}
+	if req.Filters != nil && len(req.Filters.Tags) > 0 {
+		tags, err := normalizeTagsForListFilter(req.Filters.Tags)
+		if err != nil || len(tags) == 0 {
+			response.BadRequest(c, "invalid account tag filter")
+			return
+		}
+		req.Filters.Tags = tags
+	}
 	// base_rpm 输入校验：负值归零，超过 10000 截断
 	sanitizeExtraBaseRPM(req.Extra)
 	if err := service.ValidateUpstreamRequestIDHeaderExtra(req.Extra); err != nil {
@@ -2538,6 +2547,7 @@ func toServiceBulkUpdateAccountFilters(filters *BulkUpdateAccountFilters) *servi
 		return nil
 	}
 	return &service.BulkUpdateAccountFilters{
+		Tags:        filters.Tags,
 		Platform:    filters.Platform,
 		Type:        filters.Type,
 		Status:      filters.Status,
