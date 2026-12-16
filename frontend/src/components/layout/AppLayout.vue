@@ -12,7 +12,7 @@
       <AppHeader />
 
       <!-- Main Content -->
-      <main class="app-main min-w-0 w-full p-4 md:p-6">
+      <main class="app-main min-w-0 w-full p-4 md:p-6 max-lg:pb-[calc(5rem+env(safe-area-inset-bottom))]">
         <slot />
       </main>
     </div>

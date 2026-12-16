@@ -61,11 +61,13 @@ const messages: Record<string, string> = {
 }
 
 vi.mock('@/api/subscriptions', () => ({ default: { getMySubscriptions } }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 } }) }))
 
 vi.mock('@/api', () => ({
   keysAPI: {
     list: listKeys,
     create: vi.fn(),
+    regenerate: vi.fn(),
     update: updateKey,
     delete: vi.fn(),
     toggleStatus: vi.fn(),
@@ -419,7 +421,32 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
+  it('reveals a rotated key only in the copy dialog and removes legacy actions', async () => {
+    const secret = 'sk-rotated-for-this-test'
+    vi.mocked(keysAPI.regenerate).mockResolvedValueOnce({ ...createApiKey(), key: secret, secret_available: true })
+    const wrapper = await mountView()
+    expect(wrapper.text()).toContain('keys.useKey')
+    listKeys.mockResolvedValueOnce({ items: [{ ...createApiKey(), key: 'sk-rot...test', masked: true }], total: 1, pages: 1 })
+    await getButtonByText(wrapper, 'keys.rotate').trigger('click')
+    const confirmation = wrapper.findAllComponents({ name: 'ConfirmDialog' })
+      .find(dialog => dialog.props('title') === 'keys.rotate')!
+    confirmation.vm.$emit('confirm')
+    await flushPromises()
+    expect(keysAPI.regenerate).toHaveBeenCalledWith(1)
+    expect(wrapper.get<HTMLTextAreaElement>('textarea[readonly]').element.value).toBe(secret)
+    await getButtonByText(wrapper, 'keys.copyToClipboard').trigger('click')
+    expect(copyToClipboard).toHaveBeenCalledWith(secret, 'keys.copied')
+    await getButtonByText(wrapper, 'keys.saved').trigger('click')
+    expect(wrapper.find('textarea[readonly]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'DataTable' }).props('data')[0].key).toBe('sk-rot...test')
+    expect(wrapper.text()).not.toContain('keys.useKey')
+    expect(wrapper.text()).not.toContain('keys.importToCcSwitch')
+    wrapper.unmount()
+  })
+
   it('submits the specific subscription from the create selector', async () => {
+    const secret = 'sk-local-one-time-example'
+    vi.mocked(keysAPI.create).mockResolvedValueOnce({ ...createApiKey(), key: secret, secret_available: true })
     const group = { id: 7, name: 'Monthly plan', platform: 'openai', subscription_type: 'subscription' } as Group
     getAvailableGroups.mockResolvedValue([group])
     getMySubscriptions.mockResolvedValue([{ id: 102, group_id: 7, status: 'active', expires_at: '2099-01-01T00:00:00Z', group }])
@@ -432,6 +459,13 @@ describe('user KeysView column settings', () => {
     await flushPromises()
     expect(vi.mocked(keysAPI.create).mock.calls[0][1]).toBe(7)
     expect(vi.mocked(keysAPI.create).mock.calls[0][8]).toBe(102)
+    const field = wrapper.get<HTMLTextAreaElement>('textarea[readonly]')
+    expect(field.element.value).toBe(secret)
+    await getButtonByText(wrapper, 'keys.copyToClipboard').trigger('click')
+    expect(copyToClipboard).toHaveBeenCalledWith(secret, 'keys.copied')
+    await getButtonByText(wrapper, 'keys.saved').trigger('click')
+    expect(wrapper.find('textarea[readonly]').exists()).toBe(false)
+    expect(wrapper.html()).not.toContain(secret)
     wrapper.unmount()
   })
 

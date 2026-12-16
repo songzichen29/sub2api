@@ -13,7 +13,7 @@ import (
 
 func TestQQCampaignAdminPermission(t *testing.T) {
 	h := NewQQCommunityHandler(nil)
-	for _, handler := range []gin.HandlerFunc{h.ListCodeCampaigns, h.SaveCodeCampaign, h.ListCodeClaims, h.ResendCodeClaim, h.DisableCodeClaim, h.ActivityStats} {
+	for _, handler := range []gin.HandlerFunc{h.ListCodeCampaigns, h.SaveCodeCampaign, h.ListCodeClaims, h.ResendCodeClaim, h.DisableCodeClaim, h.ActivityStats, h.ActivityOverview, h.ApplyActivityTemplate, h.RewardReport, h.SendAnnouncement} {
 		for _, role := range []string{"", "user"} {
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
@@ -31,7 +31,12 @@ func TestQQCampaignRejectsMalformedRequestBeforeDatabase(t *testing.T) {
 	for _, tc := range []struct {
 		handler           gin.HandlerFunc
 		method, url, body string
-	}{{h.SaveCodeCampaign, "POST", "/", `{"value":"bad"}`}, {h.ActivityStats, "GET", "/?page=wrong", ""}, {h.ListCodeClaims, "GET", "/?page_size=wrong", ""}} {
+	}{
+		{h.SendAnnouncement, "POST", "/", `{"group":"1","body":"text","confirmed":false}`},
+		{h.ApplyActivityTemplate, "POST", "/", `{"version":"v","template":"active","budget":0,"confirmed":true}`},
+		{h.ApplyActivityTemplate, "POST", "/", `{"version":"v","template":"light","budget":1,"confirmed":false}`},
+		{h.RewardReport, "GET", "/?start=2026-12-11&end=2026-12-10", ""},
+		{h.SaveCodeCampaign, "POST", "/", `{"value":"bad"}`}, {h.ActivityStats, "GET", "/?page=wrong", ""}, {h.ListCodeClaims, "GET", "/?page_size=wrong", ""}} {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		c.Set(string(middleware.ContextKeyUserRole), "admin")

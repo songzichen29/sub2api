@@ -185,9 +185,11 @@ func (r *userGroupRateRepository) GetByGroupID(ctx context.Context, groupID int6
 
 // GetByUserAndGroup 获取用户在特定分组的专属 rate_multiplier（NULL 返回 nil）
 func (r *userGroupRateRepository) GetByUserAndGroup(ctx context.Context, userID, groupID int64) (*float64, error) {
-	query := `SELECT rate_multiplier FROM user_group_rate_multipliers WHERE user_id = ? AND group_id = ?`
+	query := `SELECT COALESCE(
+        (SELECT rate_multiplier FROM user_group_rate_multipliers WHERE user_id = ? AND group_id = ?),
+        (SELECT MIN(gr.rate_multiplier) FROM user_tag_members m JOIN user_tag_group_rates gr ON gr.tag_id=m.tag_id WHERE m.user_id=? AND gr.group_id=?))`
 	var rate sql.NullFloat64
-	err := scanSingleRow(ctx, r.sql, query, []any{userID, groupID}, &rate)
+	err := scanSingleRow(ctx, r.sql, query, []any{userID, groupID, userID, groupID}, &rate)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

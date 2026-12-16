@@ -74,9 +74,10 @@ var ChannelMonitorV2ErrorCategories = []string{
 }
 
 type ChannelMonitorV2Filter struct {
-	Range     string
-	Platforms []string
-	GroupIDs  []int64
+	GroupOutcomesOnly bool
+	Range             string
+	Platforms         []string
+	GroupIDs          []int64
 	// AllowedGroupIDs is the authenticated viewer's server-derived group scope.
 	// RestrictGroups distinguishes an ordinary user with no allowed groups from
 	// the unrestricted admin/configured scope represented by an empty slice.
@@ -274,10 +275,16 @@ type ChannelMonitorV2RecentError struct {
 	Message            string `json:"message"`
 }
 
+type ChannelMonitorV2OutcomeSegment struct {
+	Count  int `json:"count"`
+	Passed int `json:"passed"`
+}
+
 type ChannelMonitorV2Matrix struct {
-	GroupBy  ChannelMonitorV2GroupBy     `json:"group_by"`
-	Coverage ChannelMonitorV2Coverage    `json:"coverage"`
-	Items    []ChannelMonitorV2MatrixRow `json:"items"`
+	GroupOutcomes map[int64][]ChannelMonitorV2OutcomeSegment `json:"group_outcomes,omitempty"`
+	GroupBy       ChannelMonitorV2GroupBy                    `json:"group_by"`
+	Coverage      ChannelMonitorV2Coverage                   `json:"coverage"`
+	Items         []ChannelMonitorV2MatrixRow                `json:"items"`
 }
 
 type ChannelMonitorV2ErrorRow struct {

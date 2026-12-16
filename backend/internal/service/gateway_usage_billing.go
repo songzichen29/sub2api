@@ -864,6 +864,9 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	user := input.User
 	account := input.Account
 	subscription := input.Subscription
+	if isAPIKeyFallbackActive(apiKey) {
+		subscription = apiKey.fallbackSubscription
+	}
 	// 配额平台在入口即回退到选中账号平台，保证渠道定价作用域与末尾配额扣减同源。
 	quotaPlatform := input.QuotaPlatform
 	if quotaPlatform == "" {
@@ -997,7 +1000,11 @@ func (s *GatewayService) recordUsageMultipliers(ctx context.Context, apiKey *API
 	if apiKey.GroupID != nil && apiKey.Group != nil {
 		multiplier = apiKey.Group.RateMultiplier
 		if user != nil {
-			multiplier = s.ResolveUserGroupRateMultiplier(ctx, user.ID, *apiKey.GroupID, multiplier)
+			rate, frozen := apiKey.requestRates.lookup(user.ID, *apiKey.GroupID)
+			if !frozen {
+				rate = s.ResolveUserGroupRateMultiplier(ctx, user.ID, *apiKey.GroupID, multiplier)
+			}
+			multiplier = rate
 		}
 	}
 	// 高峰因子按请求时刻现算，不并入 getUserGroupRateMultiplier，以免污染 user:group 倍率缓存。

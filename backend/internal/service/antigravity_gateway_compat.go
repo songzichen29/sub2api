@@ -61,6 +61,13 @@ func (s *AntigravityGatewayService) ForwardAsChatCompletions(
 	body []byte,
 	_ *ParsedRequest,
 ) (*ForwardResult, error) {
+	if account != nil && account.Extra["proxy_pool"] != nil && !account.proxyLeased {
+		releaseProxy, proxyErr := leaseProxy(ctx, s.accountRepo, &account)
+		if proxyErr != nil {
+			return nil, proxyErr
+		}
+		defer releaseProxy()
+	}
 	if err := s.validateAntigravityCompatAccount(c, account); err != nil {
 		return nil, err
 	}
@@ -108,6 +115,13 @@ func (s *AntigravityGatewayService) ForwardAsResponses(
 	body []byte,
 	_ *ParsedRequest,
 ) (*ForwardResult, error) {
+	if account != nil && account.Extra["proxy_pool"] != nil && !account.proxyLeased {
+		releaseProxy, proxyErr := leaseProxy(ctx, s.accountRepo, &account)
+		if proxyErr != nil {
+			return nil, proxyErr
+		}
+		defer releaseProxy()
+	}
 	if err := s.validateAntigravityCompatAccount(c, account); err != nil {
 		return nil, err
 	}

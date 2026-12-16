@@ -41,6 +41,9 @@ type qualityMonitorReader interface {
 }
 
 type ModelQualityService struct {
+	billing      *BillingService
+	budget       QualityBudgetRepository
+	renderer     ScheduledTestReviewRenderer
 	repo         ModelQualityRepository
 	keys         qualityKeyReader
 	groups       qualityGroupReader
@@ -198,6 +201,9 @@ func (s *ModelQualityService) validateKey(ctx context.Context, p *ModelQualityPl
 	k, err := s.keys.GetByID(ctx, config.APIKeyID)
 	if err != nil || k == nil {
 		return nil, qualityInvalid("检测 Key 不存在或已删除")
+	}
+	if IsStoredDigest(k.Key) {
+		return nil, qualityInvalid("一次性密钥无法转发到自定义公网地址，请改用已配置的检测渠道")
 	}
 	if k.UserID != p.OwnerID || k.GroupID == nil || *k.GroupID != p.GroupID {
 		return nil, qualityInvalid("必须选择计划创建者拥有且绑定目标分组的本站 Key")
@@ -805,7 +811,7 @@ func (s *ModelQualityService) Options(ctx context.Context, owner int64) (*ModelQ
 			out.JudgeModelsWarning = keyErr.Error()
 		} else {
 			listCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-			models, listErr := client.Models(listCtx, qualityCredentials{s.judgeOrigin, key.Key})
+			models, listErr := client.Models(listCtx, qualityCredentials{s.judgeOrigin, judgeCredential(key)})
 			cancel()
 			if listErr != nil {
 				out.JudgeModelsWarning = "暂时无法读取评分模型列表，可手动填写后测试"
@@ -902,4 +908,19 @@ func qualityTextLimit(s string, limit int) string {
 		s = s[:len(s)-1]
 	}
 	return s
+}
+
+var ErrReviewUnavailable = qualityInvalid("仅可复核已完成且待定的鹈鹕作品")
+
+func (s *ModelQualityService) ReviewPelican(ctx context.Context, id string, reviewer int64, verdict, reason string) error {
+	if _, err := s.Detail(ctx, id, reviewer, true); err != nil {
+		return err
+	}
+	repo, ok := s.repo.(interface {
+		ReviewPelican(context.Context, string, int64, string, string) error
+	})
+	if !ok {
+		return ErrReviewUnavailable
+	}
+	return repo.ReviewPelican(ctx, id, reviewer, verdict, reason)
 }

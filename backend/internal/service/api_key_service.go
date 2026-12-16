@@ -79,6 +79,7 @@ type APIKeyUpdateFields struct {
 	Quota          bool
 	GroupID        bool
 	SubscriptionID bool
+	FallbackGroup  bool
 	ExpiresAt      bool
 	// QuotaUsed 仅供"重置配额用量"路径声明；常规计费走 IncrementQuotaUsed。
 	QuotaUsed bool
@@ -225,12 +226,14 @@ type APIKeyAuthCacheInvalidator interface {
 
 // CreateAPIKeyRequest 创建API Key请求
 type CreateAPIKeyRequest struct {
-	Name           string   `json:"name"`
-	GroupID        *int64   `json:"group_id"`
-	SubscriptionID *int64   `json:"subscription_id"`
-	CustomKey      *string  `json:"custom_key"`   // 可选的自定义key
-	IPWhitelist    []string `json:"ip_whitelist"` // IP 白名单
-	IPBlacklist    []string `json:"ip_blacklist"` // IP 黑名单
+	Name                   string   `json:"name"`
+	GroupID                *int64   `json:"group_id"`
+	SubscriptionID         *int64   `json:"subscription_id"`
+	FallbackGroupID        *int64   `json:"fallback_group_id"`
+	FallbackSubscriptionID *int64   `json:"fallback_subscription_id"`
+	CustomKey              *string  `json:"custom_key"`   // 可选的自定义key
+	IPWhitelist            []string `json:"ip_whitelist"` // IP 白名单
+	IPBlacklist            []string `json:"ip_blacklist"` // IP 黑名单
 
 	// Quota fields
 	Quota         float64 `json:"quota"`           // Quota limit in USD (0 = unlimited)
@@ -244,12 +247,14 @@ type CreateAPIKeyRequest struct {
 
 // UpdateAPIKeyRequest 更新API Key请求
 type UpdateAPIKeyRequest struct {
-	Name           *string   `json:"name"`
-	GroupID        *int64    `json:"group_id"`
-	SubscriptionID *int64    `json:"subscription_id"`
-	Status         *string   `json:"status"`
-	IPWhitelist    *[]string `json:"ip_whitelist"` // IP 白名单（nil 不修改，空数组清空）
-	IPBlacklist    *[]string `json:"ip_blacklist"` // IP 黑名单（nil 不修改，空数组清空）
+	Name                   *string   `json:"name"`
+	GroupID                *int64    `json:"group_id"`
+	SubscriptionID         *int64    `json:"subscription_id"`
+	FallbackGroupID        *int64    `json:"fallback_group_id"`
+	FallbackSubscriptionID *int64    `json:"fallback_subscription_id"`
+	Status                 *string   `json:"status"`
+	IPWhitelist            *[]string `json:"ip_whitelist"` // IP 白名单（nil 不修改，空数组清空）
+	IPBlacklist            *[]string `json:"ip_blacklist"` // IP 黑名单（nil 不修改，空数组清空）
 
 	// Quota fields
 	Quota           *float64   `json:"quota"`       // Quota limit in USD (nil = no change, 0 = unlimited)
@@ -520,6 +525,10 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 		return nil, err
 	}
 
+	fallbackID, fallbackSub, err := s.keyFallbackTarget(ctx, user, req.GroupID, req.FallbackGroupID, req.FallbackSubscriptionID)
+	if err != nil {
+		return nil, err
+	}
 	var key string
 	isCustomKey := req.CustomKey != nil && *req.CustomKey != ""
 
@@ -566,19 +575,20 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 
 	// 创建API Key记录
 	apiKey := &APIKey{
-		UserID:         userID,
-		Key:            key,
-		Name:           html.EscapeString(req.Name),
-		GroupID:        req.GroupID,
-		SubscriptionID: subscriptionID,
-		Status:         StatusActive,
-		IPWhitelist:    req.IPWhitelist,
-		IPBlacklist:    req.IPBlacklist,
-		Quota:          req.Quota,
-		QuotaUsed:      0,
-		RateLimit5h:    req.RateLimit5h,
-		RateLimit1d:    req.RateLimit1d,
-		RateLimit7d:    req.RateLimit7d,
+		UserID:          userID,
+		Key:             key,
+		Name:            html.EscapeString(req.Name),
+		GroupID:         req.GroupID,
+		SubscriptionID:  subscriptionID,
+		FallbackGroupID: fallbackID, FallbackSubscriptionID: fallbackSub,
+		Status:      StatusActive,
+		IPWhitelist: req.IPWhitelist,
+		IPBlacklist: req.IPBlacklist,
+		Quota:       req.Quota,
+		QuotaUsed:   0,
+		RateLimit5h: req.RateLimit5h,
+		RateLimit1d: req.RateLimit1d,
+		RateLimit7d: req.RateLimit7d,
 	}
 
 	// Set expiration time if specified
@@ -742,8 +752,11 @@ func (s *APIKeyService) GetByID(ctx context.Context, id int64) (*APIKey, error) 
 func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, error) {
 	// 非 UTF-8 的 key 不可能存在（生成和自定义的 key 都是 ASCII），且 Postgres 会以
 	// invalid byte sequence 拒绝该参数；直接按不存在处理，避免返回 500。
-	if len(key) == 0 || len(key) > MaxAPIKeyCredentialBytes || !utf8.ValidString(key) {
+	if len(key) == 0 || len(key) > MaxAPIKeyCredentialBytes || !utf8.ValidString(key) || IsStoredDigest(key) {
 		return nil, ErrAPIKeyNotFound
+	}
+	if strings.HasPrefix(key, judgePrefix) {
+		return s.verifyJudgeCredential(ctx, key)
 	}
 	cacheKey := s.authCacheKey(key)
 
@@ -751,6 +764,9 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 		if apiKey, used, err := s.applyAuthCacheEntry(key, entry); used {
 			if err != nil {
 				return nil, fmt.Errorf("get api key: %w", err)
+			}
+			if err := s.validateCachedCredential(ctx, apiKey.ID, key); err != nil {
+				return nil, err
 			}
 			s.compileAPIKeyIPRules(apiKey)
 			return apiKey, nil
@@ -769,6 +785,9 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 			if err != nil {
 				return nil, fmt.Errorf("get api key: %w", err)
 			}
+			if err := s.validateCachedCredential(ctx, apiKey.ID, key); err != nil {
+				return nil, err
+			}
 			s.compileAPIKeyIPRules(apiKey)
 			return apiKey, nil
 		}
@@ -780,6 +799,9 @@ func (s *APIKeyService) GetByKey(ctx context.Context, key string) (*APIKey, erro
 		if apiKey, used, err := s.applyAuthCacheEntry(key, entry); used {
 			if err != nil {
 				return nil, fmt.Errorf("get api key: %w", err)
+			}
+			if err := s.validateCachedCredential(ctx, apiKey.ID, key); err != nil {
+				return nil, err
 			}
 			s.compileAPIKeyIPRules(apiKey)
 			return apiKey, nil
@@ -837,7 +859,7 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 		fields.Name = true
 	}
 
-	if req.GroupID != nil || req.SubscriptionID != nil {
+	if req.GroupID != nil || req.SubscriptionID != nil || req.FallbackGroupID != nil || req.FallbackSubscriptionID != nil {
 		user, err := s.userRepo.GetByID(ctx, userID)
 		if err != nil {
 			return nil, fmt.Errorf("get user: %w", err)
@@ -857,6 +879,19 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 		if err != nil {
 			return nil, err
 		}
+		fallbackID, fallbackSub := apiKey.FallbackGroupID, apiKey.FallbackSubscriptionID
+		if req.FallbackGroupID != nil || req.FallbackSubscriptionID != nil {
+			fallbackID, fallbackSub = req.FallbackGroupID, req.FallbackSubscriptionID
+		}
+		if req.FallbackGroupID == nil && req.GroupID != nil && (apiKey.GroupID == nil || *apiKey.GroupID != *req.GroupID) {
+			fallbackID, fallbackSub = nil, nil
+		}
+		fallbackID, fallbackSub, err = s.keyFallbackTarget(ctx, user, groupID, fallbackID, fallbackSub)
+		if err != nil {
+			return nil, err
+		}
+		apiKey.FallbackGroupID, apiKey.FallbackSubscriptionID = fallbackID, fallbackSub
+		fields.FallbackGroup = true
 		apiKey.GroupID = groupID
 		apiKey.SubscriptionID = subscriptionID
 		fields.GroupID = true
@@ -1156,6 +1191,11 @@ func (s *APIKeyService) GetUserGroupVisibility(ctx context.Context, userID int64
 func (s *APIKeyService) GetUserGroupRates(ctx context.Context, userID int64) (map[int64]float64, error) {
 	if s.userGroupRateRepo == nil {
 		return nil, nil
+	}
+	if effective, ok := s.userGroupRateRepo.(interface {
+		EffectiveRates(context.Context, int64) (map[int64]float64, error)
+	}); ok {
+		return effective.EffectiveRates(ctx, userID)
 	}
 	rates, err := s.userGroupRateRepo.GetByUserID(ctx, userID)
 	if err != nil {

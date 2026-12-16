@@ -67,7 +67,7 @@ export interface RefundPreviewResult {
   calculated_automatically: boolean
 }
 
-export type PaymentCouponType = 'fixed' | 'percent'
+export type PaymentCouponType = 'fixed' | 'percent' | 'bonus'
 export type PaymentCouponScope = 'all' | 'balance' | 'subscription'
 export type PaymentCouponStatus = 'active' | 'disabled' | 'archived'
 

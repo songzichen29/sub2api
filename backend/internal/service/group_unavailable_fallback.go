@@ -54,6 +54,9 @@ func withAccountFallbackGroup(ctx context.Context, billing, routing *Group) cont
 }
 
 func fallbackAccountAllowed(ctx context.Context, account *Account) bool {
+	if policy, ok := ctx.Value(poolSelectionKey{}).(poolSelection); ok && account != nil && !policy.allows(account.ID) {
+		return false
+	}
 	original := accountFallbackBillingGroup(ctx)
 	if original == nil {
 		return true
@@ -71,7 +74,8 @@ func fallbackAccountAllowed(ctx context.Context, account *Account) bool {
 }
 
 func filterFallbackAccounts(ctx context.Context, accounts []Account) []Account {
-	if accountFallbackBillingGroup(ctx) == nil {
+	policy, _ := ctx.Value(poolSelectionKey{}).(poolSelection)
+	if accountFallbackBillingGroup(ctx) == nil && policy.owner == 0 && len(policy.blocked) == 0 && len(policy.ranks) == 0 {
 		return accounts
 	}
 	filtered := make([]Account, 0, len(accounts))
@@ -104,6 +108,38 @@ func selectWithGroupFallback[T any](ctx context.Context, groupID *int64, model s
 	attemptCtx := context.WithValue(ctx, groupFallbackAttemptKey{}, true)
 	var uncertain atomic.Bool
 	attemptCtx = context.WithValue(attemptCtx, groupFallbackEvidenceKey{}, &uncertain)
+	value, err := selectWithAdminFallback(attemptCtx, groupID, model, load, selectInGroup, &uncertain)
+	r := fallbackRouting(ctx)
+	if r == nil || err == nil || ctx.Err() != nil || groupID == nil || *groupID != r.primaryGroupID || uncertain.Load() ||
+		ctx.Value(continuationOwnerKey{}) != nil || r.billingAdmission == nil ||
+		(!errors.Is(err, ErrNoAvailableAccounts) && !errors.Is(err, ErrNoAvailableCompactAccounts) && !errors.Is(err, ErrBatchImageNoAccountAvailable)) {
+		return value, err
+	}
+	if force, _ := ctx.Value(ctxkey.ForcePlatform).(string); force != "" {
+		return value, err
+	}
+	target, targetErr := r.eligible(ctx, model)
+	if targetErr != nil {
+		return value, &APIKeyFallbackAdmissionError{targetErr}
+	}
+	candidateCtx := context.WithValue(attemptCtx, ctxkey.Group, target)
+	selected, selectErr := selectInGroup(candidateCtx, &target.ID)
+	if selectErr != nil {
+		return selected, selectErr
+	}
+	if admissionErr := admitAPIKeyFallback(ctx); admissionErr != nil {
+		if sel, ok := interface{}(selected).(*AccountSelectionResult); ok && sel != nil && sel.ReleaseFunc != nil {
+			sel.ReleaseFunc()
+		}
+		var zero T
+		return zero, admissionErr
+	}
+	activateAPIKeyFallbackRouting(ctx, target.ID)
+	return selected, nil
+}
+
+func selectWithAdminFallback[T any](ctx context.Context, groupID *int64, model string, load fallbackGroupLoader, selectInGroup func(context.Context, *int64) (T, error), uncertain *atomic.Bool) (T, error) {
+	attemptCtx := ctx
 	value, err := selectInGroup(attemptCtx, groupID)
 	if err == nil || groupID == nil || *groupID <= 0 || ctx.Err() != nil || uncertain.Load() ||
 		(!errors.Is(err, ErrNoAvailableAccounts) && !errors.Is(err, ErrNoAvailableCompactAccounts) && !errors.Is(err, ErrBatchImageNoAccountAvailable)) {

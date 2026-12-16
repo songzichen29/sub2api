@@ -173,6 +173,9 @@ func (r *inMemoryAccountRepo) ClearRateLimit(ctx context.Context, id int64) erro
 func (r *inMemoryAccountRepo) ClearAntigravityQuotaScopes(ctx context.Context, id int64) error {
 	panic("unexpected")
 }
+func (r *inMemoryAccountRepo) ClearModelRateLimit(context.Context, int64, string) error {
+ panic("unexpected ClearModelRateLimit")
+}
 func (r *inMemoryAccountRepo) ClearModelRateLimits(ctx context.Context, id int64) error {
 	panic("unexpected")
 }

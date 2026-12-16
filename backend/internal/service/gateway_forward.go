@@ -131,6 +131,13 @@ func rejectGeminiAccountOnAnthropicChain(account *Account) error {
 }
 
 func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *Account, parsed *ParsedRequest) (result *ForwardResult, err error) {
+	if account != nil && account.Extra["proxy_pool"] != nil && !account.proxyLeased {
+		releaseProxy, proxyErr := leaseProxy(ctx, s.accountRepo, &account)
+		if proxyErr != nil {
+			return nil, proxyErr
+		}
+		defer releaseProxy()
+	}
 	startTime := time.Now()
 	if parsed == nil {
 		return nil, fmt.Errorf("parse request: empty request")

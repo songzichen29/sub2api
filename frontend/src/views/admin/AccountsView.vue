@@ -8,6 +8,7 @@
             :filters="params"
             :groups="groups"
             :available-tags="availableTags"
+            :platform-counts="platformCounts"
             @update:filters="(newFilters) => Object.assign(params, newFilters)"
             @change="debouncedReload"
             @update:searchQuery="debouncedReload"
@@ -358,6 +359,7 @@
               :today-stats="todayStatsByAccountId[String(row.id)] ?? null"
               :today-stats-loading="todayStatsLoading"
               :manual-refresh-token="usageManualRefreshToken"
+              :rolling-refresh-token="isSIWCAccount(row) ? rollingRefreshToken : 0"
               :batched-usage="usageBatchByAccountId[String(row.id)] ?? null"
               :batched-usage-error="usageBatchErrorByAccountId[String(row.id)] ?? null"
               :batched-usage-loading="usageBatchLoadingByAccountId[String(row.id)] === true"
@@ -542,6 +544,7 @@
 </template>
 
 <script setup lang="ts">
+import { isSIWCAccount } from '@/utils/siwc'
 import { ref, reactive, computed, onMounted, onUnmounted, toRaw, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -567,6 +570,7 @@ import AccountMetricRecoveryPanel from '@/components/account/AccountMetricRecove
 import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
 import AccountTableActions from '@/components/admin/account/AccountTableActions.vue'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
+import { usePlatformCounts } from '@/composables/usePlatformCounts'
 import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
 import ImportDataModal from '@/components/admin/account/ImportDataModal.vue'
@@ -839,6 +843,7 @@ const todayStatsLoading = ref(false)
 const todayStatsError = ref<string | null>(null)
 const todayStatsReqSeq = ref(0)
 const pendingTodayStatsRefresh = ref(false)
+const rollingRefreshToken = ref(0)
 const usageManualRefreshToken = ref(0)
 
 const desktopViewportQuery = '(min-width: 768px)'
@@ -1299,7 +1304,9 @@ type AccountLoadOptions = {
   refreshTodayStats?: boolean
 }
 
+const { counts: platformCounts, refreshPlatformCounts } = usePlatformCounts('accounts')
 const load = async (options: AccountLoadOptions = {}) => {
+  void refreshPlatformCounts()
   const requestParams = params as any
   syncAccountListDerivedParams()
   hasPendingListSync.value = false
@@ -1311,6 +1318,7 @@ const load = async (options: AccountLoadOptions = {}) => {
 }
 
 const reload = async () => {
+  void refreshPlatformCounts()
   syncAccountListDerivedParams()
   hasPendingListSync.value = false
   resetAutoRefreshCache()
@@ -1635,6 +1643,7 @@ const refreshAccountsIncrementally = async () => {
     if (!rowsChanged) await refreshMetricRecovery()
     upstreamBillingNow.value = Date.now()
 
+    rollingRefreshToken.value++
     await refreshTodayStatsBatch()
   } catch (error) {
     console.error('Auto refresh failed:', error)
@@ -1847,6 +1856,7 @@ function getAccountPlanType(row: any): string | undefined {
 
 function getOpenAIAuthMode(row: any): string | undefined {
   if (!row || row.platform !== 'openai' || row.type !== 'oauth') return undefined
+  if (isSIWCAccount(row)) return 'siwc'
   const authMode = row.credentials?.auth_mode
   return typeof authMode === 'string' && authMode.trim() ? authMode : undefined
 }
@@ -1902,6 +1912,7 @@ function getOpenAICompactState(row: any): OpenAICompactBadgeState | null {
 }
 
 function getOpenAICompactMeta(row: any): { label: string; className: string; dotClass: string } | null {
+  if (isSIWCAccount(row)) return null
   const state = getOpenAICompactState(row)
   if (!state) return null
   switch (state) {

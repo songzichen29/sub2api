@@ -656,6 +656,7 @@ export interface AdminGroup extends Group {
   force_openai_fast: boolean
   force_openai_ultrafast: boolean
   free_openai_fast: boolean
+  free_openai_ultrafast: boolean
   model_pricing: import('@/api/admin/channels').ChannelModelPricing[]
   // 分组利润控制（openai/anthropic/gemini/grok/antigravity 分组可启用；margin/buffer 为小数存储）。
   // 仅管理员可见：与 rate_multiplier 相乘即可反推上游成本上限，不得下放到 Group。
@@ -761,12 +762,16 @@ export interface CompositeRouteDecision {
 }
 
 export interface ApiKey {
+  masked?: boolean
+  secret_available?: boolean
   id: number
   user_id: number
   key: string
   name: string
   group_id: number | null
   subscription_id?: number | null
+  fallback_group_id?: number | null
+  fallback_subscription_id?: number | null
   status: 'active' | 'inactive' | 'quota_exhausted' | 'expired'
   ip_whitelist: string[]
   ip_blacklist: string[]
@@ -797,6 +802,8 @@ export interface CreateApiKeyRequest {
   name: string
   group_id?: number | null
   subscription_id?: number | null
+  fallback_group_id?: number | null
+  fallback_subscription_id?: number | null
   custom_key?: string // Optional custom API Key
   ip_whitelist?: string[]
   ip_blacklist?: string[]
@@ -811,6 +818,8 @@ export interface UpdateApiKeyRequest {
   name?: string
   group_id?: number | null
   subscription_id?: number | null
+  fallback_group_id?: number | null
+  fallback_subscription_id?: number | null
   status?: 'active' | 'inactive' | 'disabled'
   ip_whitelist?: string[]
   ip_blacklist?: string[]
@@ -842,6 +851,7 @@ export interface CreateGroupRequest {
   force_openai_fast?: boolean
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
+  free_openai_ultrafast?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
   allow_image_generation?: boolean
   allow_batch_image_generation?: boolean
@@ -915,6 +925,7 @@ export interface UpdateGroupRequest {
   force_openai_fast?: boolean
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
+  free_openai_ultrafast?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
   allow_image_generation?: boolean
   allow_batch_image_generation?: boolean

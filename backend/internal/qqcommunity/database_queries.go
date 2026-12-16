@@ -11,7 +11,7 @@ func mysqlRelations(q string) string {
 	q = strings.ReplaceAll(q, "SELECT DISTINCT ON (group_id,member_id) * FROM recent ORDER BY group_id,member_id,created_at DESC,id DESC", `SELECT * FROM (SELECT recent.*,ROW_NUMBER() OVER(PARTITION BY group_id,member_id ORDER BY created_at DESC,id DESC) qqc_row FROM recent) latest WHERE qqc_row=1`)
 	if strings.Contains(q, "generate_series(") {
 		return `WITH RECURSIVE dates(d) AS (
- SELECT MIN(effective_day) FROM qqc_ranking_config_versions WHERE app_id=$1
+ SELECT CAST($3 AS DATE)
  UNION ALL SELECT DATE_ADD(d,INTERVAL 1 DAY) FROM dates WHERE d<$2
  ) SELECT DATE_FORMAT(d,'%Y-%m-%d') FROM dates WHERE d<=$2 AND NOT EXISTS(
  SELECT 1 FROM qqc_ranking_settlements s WHERE s.app_id=$1 AND s.ranking_day=d) ORDER BY d LIMIT 7`

@@ -6,6 +6,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/shopspring/decimal"
@@ -16,13 +17,15 @@ const maxGrowthTasks = 12
 var growthTaskIDPattern = regexp.MustCompile("^[a-z][a-z0-9_-]{0,63}$")
 
 type GrowthTask struct {
-	Reward  *GrowthReward `json:"reward,omitempty"`
-	ID      string        `json:"id"`
-	Name    string        `json:"name"`
-	Kind    string        `json:"kind"`
-	Target  float64       `json:"target"`
-	Chances int           `json:"chances"`
-	Enabled bool          `json:"enabled"`
+	DailyAmount float64       `json:"daily_amount,omitempty"`
+	Period      string        `json:"period,omitempty"`
+	Reward      *GrowthReward `json:"reward,omitempty"`
+	ID          string        `json:"id"`
+	Name        string        `json:"name"`
+	Kind        string        `json:"kind"`
+	Target      float64       `json:"target"`
+	Chances     int           `json:"chances"`
+	Enabled     bool          `json:"enabled"`
 }
 
 func (g GrowthConfig) tasks() []GrowthTask {
@@ -64,6 +67,9 @@ func validateGrowth(c CheckinConfig) error {
 		return fmt.Errorf("最多配置 %d 项周期任务", maxGrowthTasks)
 	}
 	for _, task := range c.Growth.PeriodicTasks {
+		if task.Period != "" && task.Period != "once" {
+			return errors.New("循环任务不能设置日周周期")
+		}
 		switch task.Kind {
 		case "usage_count", "usage_tokens", "usage_amount", "recharge_total", "checkin_total":
 		default:
@@ -89,7 +95,17 @@ func validateGrowth(c CheckinConfig) error {
 		if math.IsNaN(task.Target) || math.IsInf(task.Target, 0) {
 			return errors.New("成长任务目标不正确")
 		}
+		if task.Period != "" && task.Period != "once" && task.Period != "daily" && task.Period != "weekly" {
+			return errors.New("任务周期不正确")
+		}
+		if (task.Period == "daily" || task.Period == "weekly") && task.Kind != "usage_count" && task.Kind != "usage_amount" && task.Kind != "usage_tokens" && task.Kind != "recharge_total" {
+			return errors.New("日周任务仅支持用量或充值")
+		}
 		switch task.Kind {
+		case "usage_amount_days", "usage_amount_streak", "recharge_days", "recharge_streak":
+			if task.DailyAmount <= 0 || !validRechargeThreshold(task.DailyAmount) || task.Target < 1 || task.Target > 3650 || math.Trunc(task.Target) != task.Target {
+				return errors.New("请设置每日金额和目标天数")
+			}
 		case "binding":
 			if task.Target != 1 {
 				return errors.New("绑定任务目标必须为 1")
@@ -118,6 +134,8 @@ func validateGrowth(c CheckinConfig) error {
 }
 
 type growthProgress struct {
+	at                   time.Time
+	amountDays           map[string][]growthAmountDay
 	total, streak, usage int
 	recharge             decimal.Decimal
 	tokens, spent        decimal.Decimal
@@ -127,6 +145,13 @@ func (p growthProgress) task(task GrowthTask) (bool, string) {
 	var current float64
 	unit := "天"
 	switch task.Kind {
+	case "usage_amount_days", "usage_amount_streak", "recharge_days", "recharge_streak":
+		dates := dailyGrowthDates(p, task)
+		current = float64(len(dates))
+		if isGrowthAmountStreakKind(task.Kind) {
+			longest, _ := growthAmountDateRuns(dates, p.at)
+			current = float64(longest)
+		}
 	case "binding":
 		return true, "已完成"
 	case "usage_count":

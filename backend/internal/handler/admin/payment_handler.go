@@ -965,3 +965,20 @@ func (h *PaymentHandler) ListCouponUsages(c *gin.Context) {
 	}
 	response.Paginated(c, out, pageResult.Total, page, pageSize)
 }
+
+func (h *PaymentHandler) IssueWallet(c *gin.Context) {
+	id, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	var in service.WalletIssue
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.BadRequest(c, "请检查发放用户、活动和有效期")
+		return
+	}
+	if err := h.couponService.IssueWallet(c.Request.Context(), id, in); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"issued": len(in.Users)})
+}

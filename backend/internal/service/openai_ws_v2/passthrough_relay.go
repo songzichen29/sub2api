@@ -82,11 +82,14 @@ type RelayOptions struct {
 	OnUsageParseFailure             func(eventType string, usageRaw string)
 	OnTurnComplete                  func(turn RelayTurnResult)
 	BeforeWriteClient               func(msgType coderws.MessageType, payload []byte, wroteDownstream bool) error
-	BeforeClientWrite               func(msgType coderws.MessageType, payload []byte)
-	AfterClientWrite                func(msgType coderws.MessageType, payload []byte, writeErr error)
-	BeforeRelayCancel               func(exit RelayExit)
-	ReadClientFrame                 func(ctx context.Context, clientConn FrameConn) (coderws.MessageType, []byte, error)
-	OnTrace                         func(event RelayTraceEvent)
+	// Returning nil for a nonempty frame consumes it without a downstream
+	// write. The original frame still contributes to upstream observations.
+	TransformClientPayload func(msgType coderws.MessageType, payload []byte, wroteDownstream bool) []byte
+	BeforeClientWrite      func(msgType coderws.MessageType, payload []byte)
+	AfterClientWrite       func(msgType coderws.MessageType, payload []byte, writeErr error)
+	BeforeRelayCancel      func(exit RelayExit)
+	ReadClientFrame        func(ctx context.Context, clientConn FrameConn) (coderws.MessageType, []byte, error)
+	OnTrace                func(event RelayTraceEvent)
 	// IsFirstTokenEvent decides which upstream event marks the first token.
 	// Nil keeps the built-in delta-based rule.
 	IsFirstTokenEvent func(eventType string, message []byte) bool
@@ -309,6 +312,7 @@ func Relay(
 			options.OnUsageParseFailure,
 			options.OnTurnComplete,
 			options.BeforeWriteClient,
+			options.TransformClientPayload,
 			options.BeforeClientWrite,
 			options.AfterClientWrite,
 			func(msgType coderws.MessageType, payload []byte) {
@@ -535,6 +539,7 @@ func runUpstreamToClient(
 	onUsageParseFailure func(eventType string, usageRaw string),
 	onTurnComplete func(turn RelayTurnResult),
 	beforeWriteClient func(msgType coderws.MessageType, payload []byte, wroteDownstream bool) error,
+	transformClientPayload func(msgType coderws.MessageType, payload []byte, wroteDownstream bool) []byte,
 	beforeClientWrite func(msgType coderws.MessageType, payload []byte),
 	afterClientWrite func(msgType coderws.MessageType, payload []byte, writeErr error),
 	afterWriteClient func(msgType coderws.MessageType, payload []byte),
@@ -637,6 +642,17 @@ func runUpstreamToClient(
 			}
 			markActivity()
 			continue
+		}
+		wroteDownstreamInTurn := wroteDownstream
+		if state != nil {
+			wroteDownstreamInTurn = state.turnWroteDownstream.Load()
+		}
+		if transformClientPayload != nil {
+			transformed := transformClientPayload(msgType, payload, wroteDownstreamInTurn)
+			if transformed == nil && len(payload) > 0 {
+				continue
+			}
+			payload = transformed
 		}
 		if beforeClientWrite != nil {
 			beforeClientWrite(msgType, payload)

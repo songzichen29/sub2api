@@ -95,6 +95,9 @@ func privateAccountCommand(in obEvent) string {
 	}
 	text := privateImageAcknowledgement.ReplaceAllString(oneBotMessageEvent(in).Content, "")
 	text = strings.TrimRight(privateQueryTime.ReplaceAllString(text, "$1"), " 。.!！?？～~")
+	if text == "使用记录" {
+		return text
+	}
 	cmd, arg := command(text)
 	if cmd == "" {
 		cmd = naturalAccountCommand(text)

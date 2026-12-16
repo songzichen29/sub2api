@@ -126,15 +126,20 @@ func (c *Config) retireNativeChat() {
 func (c Config) MarshalJSON() ([]byte, error) {
 	type plainConfig Config
 	raw, err := json.Marshal(plainConfig(c))
-	if err != nil || !c.RuntimeChat.Enabled {
+	if err != nil || (!c.RuntimeChat.Enabled && !c.rewardBudgetOmitted) {
 		return raw, err
 	}
 	var values map[string]json.RawMessage
 	if err = json.Unmarshal(raw, &values); err != nil {
 		return nil, err
 	}
-	for _, name := range []string{"autonomous", "history_messages", "meme_enabled"} {
-		delete(values, name)
+	if c.rewardBudgetOmitted && c.RewardBudgetDaily == nil {
+		delete(values, "reward_budget_daily")
+	}
+	if c.RuntimeChat.Enabled {
+		for _, name := range []string{"autonomous", "history_messages", "meme_enabled"} {
+			delete(values, name)
+		}
 	}
 	return json.Marshal(values)
 }
@@ -146,7 +151,7 @@ func runtimePolicy(c Config) map[string]any {
 		privateUsers = append(privateUsers, r.PrivateUsers...)
 	}
 	sort.Strings(privateUsers)
-	commands := []string{"帮助", "签到", "我的余额", "余额", "今日用量", "用量", "成长任务", "邀请奖励", "邀请活动", "我的邀请", "我的奖励", "抽奖", "抽奖次数", "我的抽奖", "抽奖活动", "渠道状态", "渠道", "监控", "渠道监控", "生图", "画图", "价格", "绑定", "确认", "解绑", "转账", "领码"}
+	commands := []string{"帮助", "签到", "我的余额", "余额", "今日用量", "用量", "今日排行榜", "今日排行版", "成长任务", "邀请奖励", "邀请活动", "我的邀请", "我的奖励", "抽奖", "抽奖次数", "我的抽奖", "抽奖活动", "渠道状态", "渠道", "监控", "渠道监控", "生图", "画图", "价格", "绑定", "确认", "解绑", "转账", "领码"}
 	for _, command := range c.CustomCommands {
 		if command.Enabled {
 			commands = append(commands, strings.TrimPrefix(command.Command, "/"))
@@ -171,7 +176,7 @@ func runtimePolicy(c Config) map[string]any {
 		// Group administrators are not global owners. Keep the exact bot/group scope.
 		"owners": []string{}, "group_admins": c.GroupAdmins, "private_users": privateUsers, "business_commands": commands, "business_observation": true,
 		"private_chat_enabled": r.PrivateChatEnabled,
-		"model":                c.ChatModel, "model_base_url": c.BaseURL, "model_api": api, "model_api_key": c.APIKey,
+		"model":                c.ChatModel, "scene_models": c.SceneModels, "model_base_url": c.BaseURL, "model_api": api, "model_api_key": c.APIKey,
 		"persona": c.SystemPrompt + knowledgePrompt, "base_persona": c.SystemPrompt, "knowledge_prompt": knowledgePrompt,
 		"reply_settings": c.ReplySettings, "reply_settings_version": sectionVersion(c, "reply-settings"),
 		"max_output_tokens": c.MaxOutputTokens, "context_window_tokens": r.ContextWindowTokens,
@@ -186,6 +191,9 @@ func runtimePolicy(c Config) map[string]any {
 		"timezone": "Asia/Shanghai", "proactive_enabled": r.ProactiveEnabled,
 		"proactive_groups": r.ProactiveGroups, "proactive_times": r.ProactiveTimes,
 		"proactive_idle_minutes": r.ProactiveIdleMinutes, "welcome_enabled": r.WelcomeEnabled,
+	}
+	if c.BackupEnabled {
+		policy["backup_connection"] = map[string]string{"model": c.BackupModel, "model_base_url": c.BackupBaseURL, "model_api_key": c.BackupAPIKey}
 	}
 	if r.Analysis != nil && c.allowsAnalysis(r.Analysis.Owner) {
 		policy["analysis"] = map[string]string{"owner": r.Analysis.Owner, "version": c.analysisVersion()}
@@ -277,6 +285,10 @@ func (s *Service) ServeRuntime(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
+	if strings.HasSuffix(req.URL.Path, "/answer-quality") {
+		s.recordQuality(w, req, c)
+		return
+	}
 	var report ChatRuntimeStatus
 	decoder := json.NewDecoder(http.MaxBytesReader(w, req.Body, 32<<10))
 	decoder.DisallowUnknownFields()
@@ -290,6 +302,17 @@ func (s *Service) ServeRuntime(w http.ResponseWriter, req *http.Request) {
 	s.chatRuntimeMu.Lock()
 	s.chatRuntimeStatus = report
 	s.chatRuntimeMu.Unlock()
+	if req.Header.Get("X-QQ-Review") == "1" && report.Revision == runtimeRevision(runtimePolicy(c)) {
+		task, err := s.claimReview(req.Context(), c)
+		if err != nil {
+			http.Error(w, "review_unavailable", 500)
+			return
+		}
+		if task != nil {
+			_ = json.NewEncoder(w).Encode(map[string]*reviewTask{"review": task})
+			return
+		}
+	}
 	_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 }
 

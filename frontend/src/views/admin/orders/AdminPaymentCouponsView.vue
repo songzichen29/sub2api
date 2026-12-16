@@ -54,6 +54,7 @@
           </template>
           <template #cell-actions="{ row }">
             <div class="flex items-center gap-1">
+              <button v-if="row.status === 'active' && row.notes !== '个人券'" type="button" class="px-2 py-1 text-xs text-primary-600" @click="openIssue(row)">{{ t('admin.pool.issue') }}</button>
               <button
                 class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-dark-600"
                 @click="openUsagesDialog(row)"
@@ -92,6 +93,24 @@
       </template>
     </TablePageLayout>
 
+    <BaseDialog :show="!!issuing" :title="t('admin.pool.issue') + ' · ' + (issuing?.code ?? '')" @close="issuing = null">
+      <form class="space-y-4" @submit.prevent="issue(false)">
+        <label class="block">{{ t('admin.pool.issueTarget') }}
+          <select v-model="scene" class="input">
+            <option v-for="name in ['manual', 'checkin', 'lottery', 'ranking']" :key="name" :value="name">{{ t(`admin.pool.issue_${name}`) }}</option>
+          </select>
+        </label>
+        <label v-if="scene === 'manual'" class="block">{{ t('admin.pool.recipientIDs') }}
+          <textarea v-model.trim="recipients" required class="input" />
+        </label>
+        <p v-else class="input-hint">{{ t('admin.pool.ruleHint') }}</p>
+        <label class="block">{{ t('admin.pool.validDays') }}<input v-model.number="validDays" min="1" max="3650" type="number" class="input" required /></label>
+        <div class="flex gap-2">
+          <button class="btn btn-primary" type="submit" :disabled="savingIssue">{{ t('common.confirm') }}</button>
+          <button v-if="scene !== 'manual'" class="btn btn-secondary" type="button" :disabled="savingIssue" @click="issue(true)">{{ t('admin.pool.stop') }}</button>
+        </div>
+      </form>
+    </BaseDialog>
     <BaseDialog :show="showEditor" :title="editorTitle" width="wide" @close="closeEditor">
       <form id="coupon-form" class="space-y-4" @submit.prevent="saveCoupon">
         <div class="grid gap-4 md:grid-cols-2">
@@ -211,6 +230,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
+import { apiClient } from '@/api/client'
 import { adminPaymentAPI } from '@/api/admin/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
@@ -236,6 +256,35 @@ import Icon from '@/components/icons/Icon.vue'
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const issuing = ref<PaymentCoupon | null>(null)
+const scene = ref('manual')
+const validDays = ref(30)
+const recipients = ref('')
+const savingIssue = ref(false)
+const eventID = ref('')
+function openIssue(row: PaymentCoupon) {
+  issuing.value = row
+  recipients.value = ''
+  scene.value = 'manual'
+  eventID.value = crypto.randomUUID()
+}
+async function issue(disable: boolean) {
+  if (!issuing.value || savingIssue.value) return
+  savingIssue.value = true
+  try {
+    const ids = scene.value === 'manual' ? [...new Set(recipients.value.split(/[\s,，]+/).map(Number))] : []
+    await apiClient.post('/admin/payment/coupons/' + issuing.value.id + '/issue', {
+      scene: scene.value, user_ids: ids, valid_days: validDays.value, event: eventID.value, disable
+    })
+    issuing.value = null
+    appStore.showSuccess(t('admin.pool.issued'))
+    await loadCoupons()
+  } catch (error) {
+    appStore.showError(extractI18nErrorMessage(error, t, 'payment.errors', t('payment.admin.coupons.failedToSave')))
+  } finally {
+    savingIssue.value = false
+  }
+}
 
 const coupons = ref<PaymentCoupon[]>([])
 const usages = ref<PaymentCouponUsage[]>([])
@@ -303,6 +352,7 @@ const editableStatusOptions = computed(() => [
 
 const typeOptions = computed(() => [
   { value: 'fixed', label: t('payment.admin.coupons.typeFixed') },
+  { value: 'bonus', label: t('admin.pool.couponBonus') },
   { value: 'percent', label: t('payment.admin.coupons.typePercent') }
 ])
 
@@ -409,7 +459,7 @@ async function saveCoupon() {
       value: Number(form.value) || 0,
       min_amount: Number(form.min_amount) || 0,
       max_discount: form.type === 'percent' ? Number(form.max_discount) || 0 : 0,
-      scope: form.scope,
+      scope: form.type === 'bonus' ? 'balance' : form.scope,
       max_uses: Number(form.max_uses) || 0,
       per_user_limit: Number(form.per_user_limit) || 0,
       starts_at: toUnix(form.starts_at_str),

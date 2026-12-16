@@ -250,6 +250,16 @@ export class Store {
       this.db.exec('COMMIT');
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
+  publicReply(scope, message, since) {
+    return this.db.prepare(`SELECT t.id AS turn, t.reply AS answer, h.text AS question
+      FROM delivery_receipts r JOIN delivery d ON d.id=r.id AND d.status='sent'
+      JOIN turns t ON t.id=r.id AND t.scope=? AND t.status='completed'
+      JOIN turn_context c ON c.id=t.id AND c.scope=t.scope
+      JOIN history h ON h.scope=t.scope AND h.event_id='msg:'||c.event_id
+      WHERE r.message_id=? AND d.updated>=? AND t.reply<>'' AND t.reply<>'[跳过]'
+      AND NOT EXISTS(SELECT 1 FROM outgoing_media m WHERE m.id=t.id)
+      ORDER BY d.updated DESC LIMIT 1`).get(scope, message, since);
+  }
   receipts(id) { return this.db.prepare('SELECT message_id FROM delivery_receipts WHERE id=? ORDER BY rowid').all(id).map(row => row.message_id); }
   groupDispatches(parent) {
     return this.db.prepare(`SELECT g.id,g.mode,g.voice,t.scope,COALESCE(d.status,t.status) AS status FROM group_dispatches g

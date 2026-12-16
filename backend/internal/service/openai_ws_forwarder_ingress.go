@@ -72,6 +72,13 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	firstClientMessage []byte,
 	hooks *OpenAIWSIngressHooks,
 ) (returnErr error) {
+	if account != nil && account.Extra["proxy_pool"] != nil && !account.proxyLeased {
+		releaseProxy, proxyErr := leaseProxy(ctx, s.accountRepo, &account)
+		if proxyErr != nil {
+			return proxyErr
+		}
+		defer releaseProxy()
+	}
 	if s == nil {
 		return errors.New("service is nil")
 	}
@@ -116,6 +123,14 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	}
 
 	wsDecision := s.getOpenAIWSProtocolResolver().Resolve(account)
+	if account.IsOpenAISIWC() {
+		// A SIWC response ID lives only on the one authenticated connection.
+		// Only the SIWC relay can resume that socket across client transports.
+		if !account.SIWCAllowed(ctx) || wsDecision.Transport != OpenAIUpstreamTransportResponsesWebsocketV2 {
+			return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "WebSocket is unavailable for this request", nil)
+		}
+		return s.proxyResponsesWebSocketV2Passthrough(ctx, c, clientConn, account, token, firstClientMessage, hooks, wsDecision)
+	}
 	forceHTTPBridge := account.Platform == PlatformGrok ||
 		(s.pluginManager != nil && s.pluginManager.ShouldRouteOpenAIOAuth(account))
 	modeRouterV2Enabled := s != nil && s.cfg != nil && s.cfg.Gateway.OpenAIWS.ModeRouterV2Enabled

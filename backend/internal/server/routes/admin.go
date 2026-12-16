@@ -44,6 +44,10 @@ func RegisterAdminRoutes(
 		bot.PUT("/config/:section", h.QQBot.Community.SaveConfigSection)
 		bot.GET("/config-history", h.QQBot.Community.ConfigHistory)
 		bot.GET("/overview", h.QQBot.Community.Overview)
+		bot.GET("/activity-overview", h.QQBot.Community.ActivityOverview)
+		bot.POST("/activity-template", h.QQBot.Community.ApplyActivityTemplate)
+		bot.GET("/reward-report", h.QQBot.Community.RewardReport)
+		bot.POST("/announcement", h.QQBot.Community.SendAnnouncement)
 		bot.GET("/activity-stats", h.QQBot.Community.ActivityStats)
 		bot.GET("/activity-stats/export", h.QQBot.Community.ActivityStats)
 		bot.GET("/code-campaigns", h.QQBot.Community.ListCodeCampaigns)
@@ -75,6 +79,10 @@ func RegisterAdminRoutes(
 		bot.GET("/bindings", h.QQBot.Community.ListBindings)
 		bot.DELETE("/bindings/:user_id", h.QQBot.Community.Unbind)
 		bot.POST("/test/:kind", panelRateLimiter.Heavy(), h.QQBot.Community.Probe)
+		bot.GET("/answer-quality", h.QQBot.Community.AnswerQuality)
+		bot.POST("/review-cases", h.QQBot.Community.SaveReviewCase)
+		bot.DELETE("/review-cases/:id", h.QQBot.Community.ChangeReviewCase)
+		bot.POST("/review-cases/:id/run", panelRateLimiter.Heavy(), h.QQBot.Community.ChangeReviewCase)
 		bot.POST("/chat-preview", panelRateLimiter.Heavy(), h.QQBot.Community.PreviewChat)
 		bot.POST("/page-preview", panelRateLimiter.Heavy(), h.QQBot.Community.PreviewReplyPage)
 		bot.POST("/models/:kind", panelRateLimiter.Heavy(), h.QQBot.Community.Models)
@@ -186,6 +194,7 @@ func RegisterAdminRoutes(
 		quality.GET("/groups/:groupID/history", h.ModelQuality.AdminGroupHistory)
 		quality.GET("/groups/:groupID/results", h.ModelQuality.AdminGroupResults)
 		quality.GET("/runs/:id", h.ModelQuality.AdminDetail)
+		quality.POST("/runs/:id/review", h.ModelQuality.ReviewPelican)
 		quality.POST("/runs/:id/cancel", h.ModelQuality.Cancel)
 
 		// 风控中心
@@ -368,6 +377,16 @@ func registerDashboardRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 }
 
 func registerUserManagementRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+	tags := admin.Group("/user-tags")
+	tags.GET("", h.Admin.UserTag.List)
+	tags.POST("", h.Admin.UserTag.Save)
+	tags.PUT("/:id", h.Admin.UserTag.Save)
+	tags.DELETE("/:id", h.Admin.UserTag.Delete)
+	tags.POST("/:id/members", h.Admin.UserTag.Members)
+	tags.PUT("/:id/groups/:group", h.Admin.UserTag.Rate)
+	tags.DELETE("/:id/groups/:group", h.Admin.UserTag.Rate)
+	tags.GET("/:id/members", h.Admin.UserTag.MemberList)
+
 	users := admin.Group("/users")
 	{
 		users.GET("", h.Admin.User.List)
@@ -399,8 +418,19 @@ func registerUserManagementRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 func registerGroupRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	groups := admin.Group("/groups")
 	groups.Use(h.Admin.Group.ScopedAdminKeyGroupModels)
+	ops := groups.Group("/:id/operations")
+	ops.GET("", h.Admin.GroupCheck.Operations)
+	ops.PUT("/budget", h.Admin.GroupCheck.SetQualityConfig)
+	ops.PUT("/routing", h.Admin.GroupCheck.SetRouting)
+	ops.POST("/checks", h.Admin.GroupCheck.AddChecks)
+	ops.POST("/checks/:check/release", h.Admin.GroupCheck.ChangeCheck)
+	ops.DELETE("/checks/:check", h.Admin.GroupCheck.ChangeCheck)
+	ops.PUT("/probe", h.Admin.GroupCheck.SetProbe)
+	ops.DELETE("/probe", h.Admin.GroupCheck.SetProbe)
+
 	{
 		groups.GET("", h.Admin.Group.List)
+		groups.GET("/platform-counts", h.Admin.Group.PlatformCounts)
 		groups.GET("/all", h.Admin.Group.GetAll)
 		groups.GET("/usage-summary", h.Admin.Group.GetUsageSummary)
 		groups.GET("/capacity-summary", h.Admin.Group.GetCapacitySummary)
@@ -434,6 +464,7 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 	accounts := admin.Group("/accounts")
 	{
 		accounts.GET("", h.Admin.Account.List)
+		accounts.GET("/platform-counts", h.Admin.Account.PlatformCounts)
 		accounts.GET("/upstream-billing-rates", h.Admin.Account.GetUpstreamBillingRates)
 		accounts.GET("/upstream-billing-probe/settings", h.Admin.Account.GetUpstreamBillingProbeSettings)
 		accounts.PUT("/upstream-billing-probe/settings", h.Admin.Account.UpdateUpstreamBillingProbeSettings)
@@ -445,6 +476,7 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.GET("/opencode-go-usage/settings", h.Admin.Account.GetOpenCodeGoUsageSettings)
 		accounts.PUT("/opencode-go-usage/settings", h.Admin.Account.UpdateOpenCodeGoUsageSettings)
 		accounts.GET("/:id", h.Admin.Account.GetByID)
+		accounts.GET("/:id/proxy-pool", h.Admin.Account.ProxyPoolUsage)
 		accounts.GET("/:id/claude/reset-credits", h.Admin.Account.ClaudeResetCredits)
 		// Same protection as the Codex reset-quota route (admin auth, audit, compliance guard).
 		accounts.POST("/:id/claude/reset-credits/redeem", h.Admin.Account.RedeemClaudeResetCredit)

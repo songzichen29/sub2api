@@ -110,6 +110,7 @@ export interface QQBotConfig {
   meme_enabled?: boolean
   group_policies?: QQGroupPolicy[]
   reward_alert_daily?: number
+  reward_budget_daily?: number | null
   moderation?: QQModerationConfig
   health_notifications?: QQHealthNotificationConfig
   autonomous?: QQAutonomousConfig
@@ -119,6 +120,9 @@ export interface QQBotConfig {
   site_knowledge?: QQSiteKnowledgeConfig
   group_admins?: QQGroupAdmin[]
   price_notifications?: { enabled: boolean; scheduled: boolean; groups: string[] }
+  scene_models: Record<string, string>
+  backup_enabled: boolean; backup_base_url: string; backup_model: string
+  backup_api_key: string; backup_api_key_set: boolean; clear_backup_api_key?: boolean
   chat_model: string; chat_protocol: 'chat_completions' | 'responses'
   image_enabled: boolean; image_base_url: string; image_api_key: string; image_api_key_set: boolean
   image_model: string; image_size: string; system_prompt: string; max_output_tokens: number
@@ -176,11 +180,13 @@ export interface QQBindingState {
   binding: { member_id: string; group_id: string; nickname: string; created_at: string } | null
   pending: QQBindingRequest | null
 }
-export type QQGrowthTaskKind = 'binding' | 'usage_count' | 'checkin_total' | 'checkin_streak' | 'recharge_total' | 'usage_tokens' | 'usage_amount'
+export type QQGrowthTaskKind = 'usage_amount_days' | 'usage_amount_streak' | 'recharge_days' | 'recharge_streak' | 'binding' | 'usage_count' | 'checkin_total' | 'checkin_streak' | 'recharge_total' | 'usage_tokens' | 'usage_amount'
 export interface QQGrowthReward {
   type: QQRewardType; amount: number; quantity: number; prize_name: string; claim_instructions: string
 }
 export interface QQGrowthTask {
+  period?: 'once' | 'daily' | 'weekly'
+  daily_amount?: number
   reward: QQGrowthReward
   id: string; name: string; kind: QQGrowthTaskKind; target: number; chances: number; enabled: boolean
 }
@@ -190,7 +196,18 @@ export interface QQRankingConfig {
   enabled: boolean; rewards_enabled: boolean; effective_day: string
   token_rewards: QQRankingPrize[]; amount_rewards: QQRankingPrize[]
 }
+export type QQCheckinConditionKind = 'usage_count_24h' | 'usage_amount_24h' | 'usage_tokens_24h' | 'usage_amount' | 'usage_tokens' | 'usage_count' | 'recharge_total' | 'recharge_recent' | 'usage_amount_days' | 'usage_amount_streak' | 'recharge_days' | 'recharge_streak'
+export type QQCheckinOperator = 'and' | 'or'
+export interface QQCheckinCondition {
+  kind: QQCheckinConditionKind; target: number; daily_amount?: number; window_days?: number
+}
+export interface QQCheckinEligibility {
+  operator: QQCheckinOperator
+  groups: { operator: QQCheckinOperator; conditions: QQCheckinCondition[] }[]
+}
 export interface QQCheckinConfig {
+  eligibility?: QQCheckinEligibility
+  counting_eligibility?: QQCheckinEligibility
   _sections?: Record<string, string>
   _section?: string
   _version?: string
@@ -284,7 +301,49 @@ export interface QQNapCatLogin {
     last_message_at?: string; auth_failed_at?: string; failures: number; alert: boolean
   }
 }
+export interface ReviewDraft {
+  group_id: string
+  question: string
+  expected: string
+  keyword: string
+}
+export interface AnswerQuality {
+  feedback: {group_id: string; question: string; reason: string; answer: string; updated_at: string}[]
+  cases: (ReviewDraft & {id: number; status: string; answer: string; actual: string; model_route?: string; updated_at: string})[]
+}
+
+export interface QQActivityOverview {
+  version: string
+  budget: number | null
+  groups: string[]
+  checkin: boolean
+  min: number
+  max: number
+  lottery: boolean
+  ranking: boolean
+}
+export interface QQRewardReportRow {
+  source: string
+  type: string
+  status: string
+  users: number
+  records: number
+  amount: string
+  quantity: number
+}
+
 export const qqbotAPI = {
+ activityOverview: async () => (await apiClient.get<QQActivityOverview>('/admin/qqbot/activity-overview')).data,
+ applyTemplate: (data: { version: string; template: 'light' | 'active'; budget: number; confirmed: boolean }) =>
+   apiClient.post('/admin/qqbot/activity-template', data),
+ rewardReport: async (start: string, end: string) =>
+   (await apiClient.get<QQRewardReportRow[]>('/admin/qqbot/reward-report', { params: { start, end } })).data,
+ announce: (group: string, body: string, confirmed: boolean) =>
+   apiClient.post('/admin/qqbot/announcement', { group, body, confirmed }),
+ answerQuality: async () => (await apiClient.get<AnswerQuality>('/admin/qqbot/answer-quality')).data,
+ addReview: (item: ReviewDraft) => apiClient.post('/admin/qqbot/review-cases', item),
+ removeReview: (id: number) => apiClient.delete(`/admin/qqbot/review-cases/${id}`),
+ runReview: (id: number) => apiClient.post(`/admin/qqbot/review-cases/${id}/run`),
  activityStats: async (params: QQActivityStatsFilter) => (await apiClient.get<QQActivityStatsPage>('/admin/qqbot/activity-stats', { params })).data,
  exportActivityStats: async (params: QQActivityStatsFilter) => (await apiClient.get<Blob>('/admin/qqbot/activity-stats/export', { params, responseType: 'blob' })).data,
  codeCampaigns: async () => (await apiClient.get<QQCodeCampaign[]>('/admin/qqbot/code-campaigns')).data,

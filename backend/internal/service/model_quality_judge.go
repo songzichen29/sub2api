@@ -70,7 +70,7 @@ func (s *ModelQualityService) probeQualityJudge(ctx context.Context, owner int64
 	const sample = `<html><body><svg viewBox="0 0 400 300"><circle cx="120" cy="220" r="45"/><circle cx="280" cy="220" r="45"/><path d="M120 220L180 150L220 220L120 220L250 150L280 220"/><ellipse cx="180" cy="100" rx="45" ry="30"/><path d="M200 80L270 85L220 110Z"/></svg></body></html>`
 	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	completion, err := s.judge.Complete(probeCtx, qualityCredentials{s.judgeOrigin, keyText}, qualityJudgeRequest("pelican", model, sample))
+	completion, err := s.meteredCompletion(probeCtx, s.judge, qualityCredentials{s.judgeOrigin, judgeCredential(key)}, qualityJudgeRequest("pelican", model, sample), true)
 	if err != nil {
 		var statusErr *qualityHTTPStatusError
 		if errors.As(err, &statusErr) {

@@ -269,6 +269,13 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/request-errors',
+    name: 'RequestErrors',
+    component: () => import('@/views/user/UsageView.vue'),
+    props: { errorsOnly: true },
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Request Errors', titleKey: 'usage.tabs.errors' }
+  },
+  {
     path: '/redeem',
     name: 'Redeem',
     component: () => import('@/views/user/RedeemView.vue'),
@@ -515,6 +522,12 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'admin.audit.title',
       descriptionKey: 'admin.audit.description'
     }
+  },
+  {
+    path: '/admin/user-tags',
+    name: 'AdminUserTags',
+    component: () => import('@/views/admin/UserTagsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'User tags', titleKey: 'admin.userTags.title' }
   },
   {
     path: '/admin/users',
@@ -1066,12 +1079,17 @@ router.beforeEach(async (to, _from, next) => {
   // 公共设置可能尚未加载（App.vue 的 onMounted 异步拉取晚于首次导航，且纯静态部署
   // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/risk_control
   // 误判为“未启用”而错误拦截，故这里先确保设置加载完成。
-  if ((to.meta.requiresPayment || to.meta.requiresRiskControl || to.meta.requiresSubscription || to.meta.requiresUserInvoice) && !appStore.publicSettingsLoaded) {
+  if ((to.name === 'RequestErrors' || to.meta.requiresPayment || to.meta.requiresRiskControl || to.meta.requiresSubscription || to.meta.requiresUserInvoice) && !appStore.publicSettingsLoaded) {
     try {
       await appStore.fetchPublicSettings()
     } catch (error) {
       console.warn('Failed to load public settings in route guard', error)
     }
+  }
+
+  if (to.name === 'RequestErrors' && (authStore.isSimpleMode || !appStore.cachedPublicSettings?.allow_user_view_error_requests)) {
+    next('/usage')
+    return
   }
 
   // Only an explicit value from successfully loaded settings can disable a route.

@@ -19,6 +19,7 @@ bridge = createBridge({ config, token, store, root, makeHarness: async options =
   const { DeepSeekHarness } = await import('@deepseek-ai/dsh-sdk-client');
   return new DeepSeekHarness(options);
 } });
+config.runReview = bridge.review;
 bridge.server.listen(8787, '0.0.0.0', () => console.log('QQBot DSH bridge listening on 8787'));
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {
   config.close(); await bridge.close(); store.db.close(); process.exit();

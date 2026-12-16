@@ -532,6 +532,13 @@ func (s *GeminiMessagesCompatService) HasAntigravityAccounts(ctx context.Context
 }
 
 func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (*ForwardResult, error) {
+	if account != nil && account.Extra["proxy_pool"] != nil && !account.proxyLeased {
+		releaseProxy, proxyErr := leaseProxy(ctx, s.accountRepo, &account)
+		if proxyErr != nil {
+			return nil, proxyErr
+		}
+		defer releaseProxy()
+	}
 	beginUpstreamResponseModelObservation(c)
 	beginGeminiImageOutputObservation(c)
 	startTime := time.Now()
@@ -1103,6 +1110,13 @@ func isGeminiSignatureRelatedError(respBody []byte) bool {
 }
 
 func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.Context, account *Account, originalModel string, action string, stream bool, body []byte) (*ForwardResult, error) {
+	if account != nil && account.Extra["proxy_pool"] != nil && !account.proxyLeased {
+		releaseProxy, proxyErr := leaseProxy(ctx, s.accountRepo, &account)
+		if proxyErr != nil {
+			return nil, proxyErr
+		}
+		defer releaseProxy()
+	}
 	beginUpstreamResponseModelObservation(c)
 	beginGeminiImageOutputObservation(c)
 	startTime := time.Now()

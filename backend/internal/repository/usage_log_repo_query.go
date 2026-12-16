@@ -96,7 +96,7 @@ func (r *usageLogRepository) Delete(ctx context.Context, id int64) error {
 type UsageLogFilters = usagestats.UsageLogFilters
 
 // ListWithFilters lists usage logs with optional filters (for admin)
-func (r *usageLogRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, filters UsageLogFilters) ([]service.UsageLog, *pagination.PaginationResult, error) {
+func usageLogConditions(filters UsageLogFilters) ([]string, []interface{}) {
 	conditions := make([]string, 0, 9)
 	args := make([]any, 0, 9)
 
@@ -140,6 +140,11 @@ func (r *usageLogRepository) ListWithFilters(ctx context.Context, params paginat
 		args = append(args, *filters.EndTime)
 	}
 
+	return conditions, args
+}
+
+func (r *usageLogRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, filters UsageLogFilters) ([]service.UsageLog, *pagination.PaginationResult, error) {
+	conditions, args := usageLogConditions(filters)
 	whereClause := buildWhere(conditions)
 	var (
 		logs []service.UsageLog
@@ -383,7 +388,7 @@ func (r *usageLogRepository) loadAPIKeys(ctx context.Context, ids []int64) (map[
 	if len(ids) == 0 {
 		return out, nil
 	}
-	models, err := r.client.APIKey.Query().Where(dbapikey.IDIn(ids...)).All(ctx)
+	models, err := r.client.APIKey.Query().Where(dbapikey.IDIn(ids...)).Select(dbapikey.FieldID, dbapikey.FieldUserID, dbapikey.FieldName, dbapikey.FieldStatus, dbapikey.FieldGroupID).All(mixins.SkipSoftDelete(ctx))
 	if err != nil {
 		return nil, err
 	}

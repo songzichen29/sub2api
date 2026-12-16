@@ -48,6 +48,8 @@ func (APIKey) Fields() []ent.Field {
 			Optional().
 			Nillable().
 			Comment("当前密钥明确绑定的独立订阅"),
+		field.Int64("fallback_group_id").Optional().Nillable().Comment("同平台用户备用分组"),
+		field.Int64("fallback_subscription_id").Optional().Nillable().Comment("备用组独立订阅"),
 		field.String("status").
 			MaxLen(20).
 			Default(domain.StatusActive),

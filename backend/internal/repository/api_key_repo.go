@@ -45,9 +45,11 @@ func (r *apiKeyRepository) activeQuery() *dbent.APIKeyQuery {
 func (r *apiKeyRepository) Create(ctx context.Context, key *service.APIKey) error {
 	builder := r.client.APIKey.Create().
 		SetUserID(key.UserID).
-		SetKey(key.Key).
+		SetKey(service.APIKeyStoredValue(key.Key)).
 		SetName(key.Name).
 		SetStatus(key.Status).
+		SetNillableFallbackGroupID(key.FallbackGroupID).
+		SetNillableFallbackSubscriptionID(key.FallbackSubscriptionID).
 		SetNillableGroupID(key.GroupID).
 		SetNillableSubscriptionID(key.SubscriptionID).
 		SetNillableLastUsedAt(key.LastUsedAt).
@@ -110,8 +112,11 @@ func (r *apiKeyRepository) GetKeyAndOwnerID(ctx context.Context, id int64) (stri
 }
 
 func (r *apiKeyRepository) GetByKey(ctx context.Context, key string) (*service.APIKey, error) {
+	if service.IsStoredDigest(key) {
+		return nil, service.ErrAPIKeyNotFound
+	}
 	m, err := r.activeQuery().
-		Where(apikey.KeyEQ(key)).
+		Where(apikey.KeyIn(service.APIKeyStoredValue(key), key)).
 		WithUser(func(q *dbent.UserQuery) {
 			q.WithAllowedGroups(func(gq *dbent.GroupQuery) {
 				gq.Select(group.FieldID)
@@ -129,13 +134,16 @@ func (r *apiKeyRepository) GetByKey(ctx context.Context, key string) (*service.A
 }
 
 func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*service.APIKey, error) {
+	if service.IsStoredDigest(key) {
+		return nil, service.ErrAPIKeyNotFound
+	}
 	m, err := r.activeQuery().
-		Where(apikey.KeyEQ(key)).
+		Where(apikey.KeyIn(service.APIKeyStoredValue(key), key)).
 		Select(
 			apikey.FieldID,
 			apikey.FieldUserID,
 			apikey.FieldGroupID,
-			apikey.FieldSubscriptionID,
+			apikey.FieldSubscriptionID, apikey.FieldFallbackGroupID, apikey.FieldFallbackSubscriptionID,
 			apikey.FieldName,
 			apikey.FieldStatus,
 			apikey.FieldIPWhitelist,
@@ -220,6 +228,7 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 				group.FieldForceOpenaiFast,
 				group.FieldForceOpenaiUltrafast,
 				group.FieldFreeOpenaiFast,
+				group.FieldFreeOpenaiUltrafast,
 				group.FieldDefaultMappedModel,
 				group.FieldMessagesDispatchModelConfig,
 				group.FieldModelAllowlist,
@@ -315,6 +324,10 @@ func (r *apiKeyRepository) Update(ctx context.Context, key *service.APIKey, fiel
 		} else {
 			builder.ClearGroupID()
 		}
+	}
+	if fields.FallbackGroup {
+		builder.ClearFallbackGroupID().ClearFallbackSubscriptionID()
+		builder.SetNillableFallbackGroupID(key.FallbackGroupID).SetNillableFallbackSubscriptionID(key.FallbackSubscriptionID)
 	}
 	if fields.SubscriptionID {
 		if key.SubscriptionID == nil {
@@ -628,7 +641,7 @@ func (r *apiKeyRepository) CountByUserID(ctx context.Context, userID int64) (int
 }
 
 func (r *apiKeyRepository) ExistsByKey(ctx context.Context, key string) (bool, error) {
-	count, err := r.activeQuery().Where(apikey.KeyEQ(key)).Count(ctx)
+	count, err := r.activeQuery().Where(apikey.KeyIn(service.APIKeyStoredValue(key), key)).Count(ctx)
 	return count > 0, err
 }
 
@@ -934,30 +947,32 @@ func apiKeyEntityToService(m *dbent.APIKey) *service.APIKey {
 		return nil
 	}
 	out := &service.APIKey{
-		ID:             m.ID,
-		UserID:         m.UserID,
-		Key:            m.Key,
-		Name:           m.Name,
-		Status:         m.Status,
-		IPWhitelist:    m.IPWhitelist,
-		IPBlacklist:    m.IPBlacklist,
-		LastUsedAt:     m.LastUsedAt,
-		CreatedAt:      m.CreatedAt,
-		UpdatedAt:      m.UpdatedAt,
-		GroupID:        m.GroupID,
-		SubscriptionID: m.SubscriptionID,
-		Quota:          m.Quota,
-		QuotaUsed:      m.QuotaUsed,
-		ExpiresAt:      m.ExpiresAt,
-		RateLimit5h:    m.RateLimit5h,
-		RateLimit1d:    m.RateLimit1d,
-		RateLimit7d:    m.RateLimit7d,
-		Usage5h:        m.Usage5h,
-		Usage1d:        m.Usage1d,
-		Usage7d:        m.Usage7d,
-		Window5hStart:  m.Window5hStart,
-		Window1dStart:  m.Window1dStart,
-		Window7dStart:  m.Window7dStart,
+		ID:                     m.ID,
+		UserID:                 m.UserID,
+		Key:                    m.Key,
+		Name:                   m.Name,
+		Status:                 m.Status,
+		IPWhitelist:            m.IPWhitelist,
+		IPBlacklist:            m.IPBlacklist,
+		LastUsedAt:             m.LastUsedAt,
+		CreatedAt:              m.CreatedAt,
+		UpdatedAt:              m.UpdatedAt,
+		GroupID:                m.GroupID,
+		SubscriptionID:         m.SubscriptionID,
+		FallbackGroupID:        m.FallbackGroupID,
+		FallbackSubscriptionID: m.FallbackSubscriptionID,
+		Quota:                  m.Quota,
+		QuotaUsed:              m.QuotaUsed,
+		ExpiresAt:              m.ExpiresAt,
+		RateLimit5h:            m.RateLimit5h,
+		RateLimit1d:            m.RateLimit1d,
+		RateLimit7d:            m.RateLimit7d,
+		Usage5h:                m.Usage5h,
+		Usage1d:                m.Usage1d,
+		Usage7d:                m.Usage7d,
+		Window5hStart:          m.Window5hStart,
+		Window1dStart:          m.Window1dStart,
+		Window7dStart:          m.Window7dStart,
 	}
 	if m.Edges.User != nil {
 		out.User = userEntityToService(m.Edges.User)
@@ -1083,6 +1098,7 @@ func groupEntityToService(g *dbent.Group) *service.Group {
 		ForceOpenAIFast:                 g.ForceOpenaiFast,
 		ForceOpenAIUltrafast:            g.ForceOpenaiUltrafast,
 		FreeOpenAIFast:                  g.FreeOpenaiFast,
+		FreeOpenAIUltrafast:             g.FreeOpenaiUltrafast,
 		RequireOAuthOnly:                g.RequireOauthOnly,
 		RequirePrivacySet:               g.RequirePrivacySet,
 		DefaultMappedModel:              g.DefaultMappedModel,

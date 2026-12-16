@@ -1,3 +1,4 @@
+import { selectModel, canUseBackup } from './model-route.mjs';
 import http from 'node:http';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,15 +39,15 @@ export function createBridge({ config, token, store, root, makeHarness, siteTool
     runtimes.delete(scope); toolContexts.delete(worker.token);
     await worker.harness.close();
   }
-  async function createRuntime(c, scope) {
+  async function createRuntime(c, scope, review=false) {
     const next = opaqueKey(JSON.stringify(['tools-v6',c.toolNames,c.analysisScope,timeGuidance,toolGuidance,c.model, c.model_base_url, c.model_api, c.model_api_key, c.persona, c.context_window_tokens, c.max_output_tokens]));
     if (runtimes.has(scope) && runtimes.get(scope).signature !== next) await discardRuntime(scope);
     if (runtimes.has(scope)) return runtimes.get(scope);
-    if (runtimes.size >= concurrency) {
+    if (!review && runtimes.size >= concurrency) {
       const idle=[...runtimes.keys()].find(key=>!scheduler.activeScopes.has(key));
       if (idle) await discardRuntime(idle);
     }
-    store.ensureScopeRuntime(scope,next);
+    if (!review) store.ensureScopeRuntime(scope,next);
     const dshHome=join(root,'dsh-scopes',opaqueKey(scope)), toolToken=randomBytes(32).toString('hex');
     const harness = await makeHarness({
       profile: 'sdk-minimal', patches: ['/opt/qqbot/profile.yml'],
@@ -63,7 +64,7 @@ export function createBridge({ config, token, store, root, makeHarness, siteTool
         DSH_SYSTEM_PROMPT: (c.persona || '') + security + timeGuidance, QQBOT_TOOL_GUIDANCE: toolGuidance }
     });
     const worker={harness,signature:next,token:toolToken,session:undefined};
-    runtimes.set(scope,worker);
+    if (!review) runtimes.set(scope,worker);
     return worker;
   }
   async function runtime(c,scope,signal) {
@@ -74,6 +75,65 @@ export function createBridge({ config, token, store, root, makeHarness, siteTool
     if(signal?.aborted)throw new Error('turn_expired');
     await abortable(worker.harness.start(),signal);
     return worker;
+  }
+
+  const feedbackReasons = new Set(['这个回答不错','答非所问','没解决','回答错误','太啰嗦了','误插话']);
+  async function feedback(event) {
+    if (event.message_type !== 'group' || !Array.isArray(event.message)) return false;
+    const reason = messageText(event);
+    if (!feedbackReasons.has(reason)) return false;
+    const ref = event.message.find(segment => segment.type === 'reply')?.data?.id;
+    const c = config.snapshot();
+    const group = String(event.group_id);
+    if (!ref || c.chat_disabled || !c.enabled || String(event.self_id)!==c.bot_id ||
+        !c.groups.includes(group) || c.group_policies?.some(p => p.group_id===group && p.disable_chat)) return false;
+    const reply = store.publicReply(`${c.bot_id}:group:${group}`, String(ref), clock()-86400000);
+    if (!reply || sensitiveText(reply.question) || sensitiveText(reply.answer)) return false;
+    await config.reportQuality({ ...reply, reason, group_id:group,
+      voter:opaqueKey(`${token}:${c.bot_id}:${event.user_id}`) });
+    return true;
+  }
+
+  // 回归问题用全新会话；不给工具执行令牌绑定任何 QQ 上下文，不发消息、不改动真实对话。
+  async function review(task, c) {
+    const result = { id:task.id, run:task.run, group_id:task.group_id, actual:'error', answer:'' };
+    try {
+      if (sensitiveText(task.question)) throw new Error('review_sensitive');
+      const event = { post_type:'message', message_type:'group', self_id:c.bot_id, group_id:task.group_id,
+        user_id:'review', message:[{type:'text',data:{text:task.question}}] };
+      const route = routeEvent(event,c);
+      if (route==='chat' && task.test_answer) {
+        const selected = selectModel(c, { text: task.question });
+        const signal = AbortSignal.timeout(turnTimeoutMs);
+        const execute = async (connection, kind) => {
+          result.model_route = [selected.scene, kind, connection.model].join(' / ');
+          const worker = await createRuntime({...connection,toolNames:[]}, 'answer-review', true);
+          try {
+            await abortable(worker.harness.start(), signal);
+            const blocks = [{ type: 'text', text: JSON.stringify({ text: task.question }) }];
+            const answer = await runSession(worker.harness.session(), blocks, signal);
+            if (sensitiveText(answer) || [c.model_api_key, c.backup_connection?.model_api_key, token].some(secret => secret && answer.includes(secret))) throw new Error('review_sensitive_answer');
+            result.answer=answer;
+          } finally {
+            try {
+              await worker.harness.close();
+            } catch (error) {
+              console.error(JSON.stringify({ event: 'review_close_error', ...errorFields(error) }));
+            }
+          }
+        };
+        try {
+          await execute(selected, '主');
+        } catch (error) {
+          if (!canUseBackup(c, error, signal)) throw error;
+          await execute({...selected, ...c.backup_connection}, '备');
+        }
+      }
+      result.actual=route;
+    } catch (error) {
+      console.error(JSON.stringify({ event:'review_execution_error', ...errorFields(error) }));
+    }
+    return result;
   }
 
   function observe(event, c) {
@@ -114,7 +174,7 @@ export function createBridge({ config, token, store, root, makeHarness, siteTool
   async function turn(input, proactiveJob, signal) {
     const snapshot = config.snapshot();
     const replySettings = effectiveReplySettings(snapshot, input);
-    const c = { ...snapshot, persona: replySettings.persona };
+    const c = selectModel({ ...snapshot, persona: replySettings.persona }, input);
     const callerScope = scopeKey(input), scope = conversationScope(input);
     if (!chatAllowed(c,input)) throw new Error('scope_denied');
     if (!await moderationAllowed(c,input)) throw new Error('moderation_blocked');
@@ -189,7 +249,15 @@ export function createBridge({ config, token, store, root, makeHarness, siteTool
         store.finish(id, 'completed', '');
         return { id, text: '', media };
       }
-      worker = await runtime(c,scope,signal);
+      let usingBackup = false;
+      const switchToBackup = async (error) => {
+        if (usingBackup || !canUseBackup(c, error, signal)) throw error;
+        usingBackup = true;
+        console.warn(JSON.stringify({ event: 'model_backup', scene: c.scene, model: c.backup_connection.model }));
+        await discardRuntime(scope);
+        return runtime({ ...c, ...c.backup_connection }, scope, signal);
+      };
+      worker = await runtime(c,scope,signal).catch(switchToBackup);
       const h=worker.harness;
       const capacity = c.context_window_tokens || 65536;
       const budget = Math.max(4096, capacity - (c.max_output_tokens || 2048) - bytes((c.persona || '') + security + timeGuidance + toolGuidance) - 4500);
@@ -248,9 +316,32 @@ export function createBridge({ config, token, store, root, makeHarness, siteTool
       if (receivedImages || loadedImages || images.length) {
         console.info(JSON.stringify({event:'image_input',mode:input.ambient?'ambient':'direct',received:receivedImages,loaded:loadedImages,forwarded:images.length}));
       }
-      const toolState={input:{...input,text},id,scope,imageCutoff,signal,session:session.id,calls:new Map(),toolNames:c.toolNames,analysisScope:c.analysisScope,replySettings,replyVoice:initialVoice,secrets:[c.model_api_key,token]};
+      const toolState={input:{...input,text},id,scope,imageCutoff,signal,session:session.id,calls:new Map(),toolNames:c.toolNames,analysisScope:c.analysisScope,replySettings,replyVoice:initialVoice,secrets:[c.model_api_key,c.backup_connection?.model_api_key,token].filter(Boolean)};
       toolContexts.set(worker.token,toolState);
-      let answer = await runSession(session, blocks,signal,{allowEmpty:true});
+      const reply = () => runSession(session, blocks, signal, {allowEmpty: true});
+      let answer;
+      try {
+        answer = await reply();
+      } catch (error) {
+        if (toolState.calls.size || store.media(id).length || actionReport(store, id)) throw error;
+        if (!canUseBackup(c, error, signal) || usingBackup) throw error;
+        // 新会话无法续用主连接的隐式上下文，必须用确认过的原始记录重新构造。
+        if (state) {
+          context.conversation_memory = {
+            summary: store.summary(scope).text,
+            messages: localRecords(store.history(scope, summaryThrough, boundary - 1))
+          };
+          if (bytes(context) > budget) throw error;
+          blocks[0].text = JSON.stringify(context);
+          state = undefined;
+        }
+        worker = await switchToBackup(error);
+        session = worker.harness.session();
+        if (!proactiveJob) worker.session = session;
+        toolState.session = session.id;
+        toolContexts.set(worker.token, toolState);
+        answer = await reply();
+      }
       if (toolState.analyzed && !analysisStillAllowed(config.snapshot(), input, c.analysisScope)) throw new Error('analysis_revoked');
       const report = actionReport(store, id);
       if (report) {
@@ -291,7 +382,7 @@ export function createBridge({ config, token, store, root, makeHarness, siteTool
         await discardRuntime(scope);
       }
       let message = String(error.message);
-      for (const secret of [c.model_api_key, token]) if (secret) message = message.replaceAll(secret, '[redacted]');
+      for (const secret of [c.model_api_key, c.backup_connection?.model_api_key, token]) if (secret) message = message.replaceAll(secret, '[redacted]');
       console.error(JSON.stringify({ event: 'turn_failed', id, code: error.name, message: message.slice(0, 500) }));
       const report = actionReport(store, id);
       if (report) {
@@ -439,7 +530,13 @@ export function createBridge({ config, token, store, root, makeHarness, siteTool
         if(!store.turn(id))store.recordStatus(id,input.reason==='turn_expired'?'expired':input.reason==='queue_full'?'rejected':'skipped',input.reason);
         return respond(res,200,{ok:true});
       }
-      if (req.method === 'POST' && req.url === '/ingress') return respond(res, 200, await checkEvent(input));
+      if (req.method === 'POST' && req.url === '/ingress') {
+        const gate = await checkEvent(input);
+        if (gate.allowed && input.phase==='route' && await feedback(input.event)) {
+          return respond(res,200,{allowed:false,reason:'feedback_recorded'});
+        }
+        return respond(res,200,gate);
+      }
       if (req.method === 'POST' && req.url === '/observe') return respond(res, 200, observe(input, config.snapshot()));
       if (req.method === 'POST' && req.url === '/delivery/claim') {
         const id = boundedText(input.id, 128), job = store.proactiveTurn(id);
@@ -505,7 +602,7 @@ export function createBridge({ config, token, store, root, makeHarness, siteTool
     }
   });
   server.requestTimeout = 240000;
-  return { server, stats:()=>({...store.stats(),...store.runtimeStats(),queued:scheduler.waiting,active:scheduler.active}), async close() {
+  return { server, review, stats:()=>({...store.stats(),...store.runtimeStats(),queued:scheduler.waiting,active:scheduler.active}), async close() {
     server.close();for(const controller of requests)controller.abort();
     await scheduler.close();await Promise.allSettled([...runtimes.keys()].map(discardRuntime));
   } };

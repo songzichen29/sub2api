@@ -83,9 +83,7 @@ vi.mock('@/api', () => ({
     getDashboardModels,
     getDashboardSnapshotV2,
     listMyErrorRequests,
-  },
-  keysAPI: {
-    list,
+    billingKeys: list,
   },
   userGroupsAPI: {
     getAvailable,
@@ -150,8 +148,9 @@ const usageLog = {
   native_compaction_v2: false,
 }
 
-function mountUsageView() {
+function mountUsageView(errorsOnly = false) {
   return mount(UsageView, {
+    props: { errorsOnly },
     global: {
       stubs: {
         AppLayout: simpleStub,
@@ -172,6 +171,18 @@ function mountUsageView() {
 }
 
 describe('user UsageView', () => {
+  it('loads only error records on the dedicated route', async () => {
+    const wrapper = mountUsageView(true)
+    await flushPromises()
+    expect(listMyErrorRequests).toHaveBeenCalledTimes(1)
+    expect(query).not.toHaveBeenCalled()
+    expect(getStats).not.toHaveBeenCalled()
+    expect(getDashboardSnapshotV2).not.toHaveBeenCalled()
+    expect(getAvailable).not.toHaveBeenCalled()
+    expect(wrapper.findComponent({ name: 'UserErrorRequestsTable' }).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   beforeEach(() => {
     query.mockReset()
     getStats.mockReset()

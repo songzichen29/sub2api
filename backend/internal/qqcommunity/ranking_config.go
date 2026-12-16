@@ -17,11 +17,13 @@ type RankingPrize struct {
 }
 
 type RankingConfig struct {
-	Enabled        bool           `json:"enabled"`
-	RewardsEnabled bool           `json:"rewards_enabled"`
-	TokenRewards   []RankingPrize `json:"token_rewards"`
-	AmountRewards  []RankingPrize `json:"amount_rewards"`
-	EffectiveDay   string         `json:"effective_day"`
+	// 只有管理员首次确认活跃模板以后的榜单可进入自动结算。
+	SettlementStart string         `json:"settlement_start,omitempty"`
+	Enabled         bool           `json:"enabled"`
+	RewardsEnabled  bool           `json:"rewards_enabled"`
+	TokenRewards    []RankingPrize `json:"token_rewards"`
+	AmountRewards   []RankingPrize `json:"amount_rewards"`
+	EffectiveDay    string         `json:"effective_day"`
 }
 
 func defaultRankingConfig() RankingConfig {
@@ -114,6 +116,7 @@ func (s *Service) saveRankingConfigAt(ctx context.Context, c RankingConfig, now 
 	if err = checkConfigVersion(ctx, current); err != nil {
 		return c, err
 	}
+	c.SettlementStart = current.SettlementStart
 	c.EffectiveDay = beijingDayStart(now).AddDate(0, 0, 1).Format("2006-01-02")
 	raw, err := json.Marshal(c)
 	if err != nil {

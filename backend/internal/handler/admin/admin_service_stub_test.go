@@ -296,6 +296,14 @@ func (s *stubAdminService) BindUserAuthIdentity(ctx context.Context, userID int6
 	return result, nil
 }
 
+func (s *stubAdminService) ListAccountPlatformCounts(context.Context) ([]service.PlatformCount, error) {
+	panic("unexpected ListAccountPlatformCounts")
+}
+
+func (s *stubAdminService) ListGroupPlatformCounts(context.Context) ([]service.PlatformCount, error) {
+	panic("unexpected ListGroupPlatformCounts")
+}
+
 func (s *stubAdminService) ListGroups(ctx context.Context, page, pageSize int, platform, status, search string, isExclusive *bool, sortBy, sortOrder string) ([]service.Group, int64, error) {
 	s.lastListGroupsIsExclusive = isExclusive
 	return s.groups, int64(len(s.groups)), nil

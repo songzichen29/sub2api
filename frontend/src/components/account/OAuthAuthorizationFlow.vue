@@ -695,6 +695,7 @@ interface Props {
   sessionId?: string
   loading?: boolean
   error?: string
+  siwc?: boolean
   showHelp?: boolean
   showProxyWarning?: boolean
   allowMultiple?: boolean
@@ -753,6 +754,9 @@ const isOpenAI = computed(() => props.platform === 'openai')
 
 // Get translation key based on platform
 const getOAuthKey = (key: string) => {
+  if (props.siwc && ['title', 'followSteps', 'openUrlDesc', 'step3EnterCode', 'authCodeDesc', 'authCode', 'authCodePlaceholder', 'authCodeHint'].includes(key)) {
+    return `admin.accounts.oauth.siwc.${key}`
+  }
   if (props.platform === 'openai') return `admin.accounts.oauth.openai.${key}`
   if (props.platform === 'gemini') return `admin.accounts.oauth.gemini.${key}`
   if (props.platform === 'antigravity') return `admin.accounts.oauth.antigravity.${key}`
@@ -772,6 +776,7 @@ const oauthAuthCode = computed(() => t(getOAuthKey('authCode')))
 const oauthAuthCodePlaceholder = computed(() => t(getOAuthKey('authCodePlaceholder')))
 const oauthAuthCodeHint = computed(() => t(getOAuthKey('authCodeHint')))
 const oauthImportantNotice = computed(() => {
+  if (props.siwc) return t('admin.accounts.oauth.siwc.importantNotice')
   if (props.platform === 'openai') return t('admin.accounts.oauth.openai.importantNotice')
   if (props.platform === 'antigravity') return t('admin.accounts.oauth.antigravity.importantNotice')
   return ''
@@ -841,6 +846,7 @@ watch(inputMethod, (newVal) => {
 // Auto-extract code from callback URL (OpenAI/Gemini/Antigravity)
 // e.g., http://localhost:8085/callback?code=xxx...&state=...
 watch(authCodeInput, (newVal) => {
+  if (props.siwc) return // SIWC needs state and the client registration returned in the URL.
   if (props.platform !== 'openai' && props.platform !== 'gemini' && props.platform !== 'antigravity' && props.platform !== 'grok') return
 
   const trimmed = newVal.trim()

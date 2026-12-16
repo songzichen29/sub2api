@@ -146,3 +146,7 @@ export const planResults = async (admin: boolean, id: string, params: QualityRes
   (await apiClient.get<QualityResults>(`${root(admin)}/${id}/results`, { params })).data
 export const groupResults = async (admin: boolean, groupId: number, benchmark: QualityBenchmark | '', page: number) =>
   (await apiClient.get<QualityResults>(`${root(admin)}/groups/${groupId}/results`, { params: { benchmark, page } })).data
+
+export async function reviewPelican(id: string, verdict: 'normal' | 'degraded', reason: string) {
+  await apiClient.post('/admin/model-quality/runs/' + encodeURIComponent(id) + '/review', { verdict, reason })
+}

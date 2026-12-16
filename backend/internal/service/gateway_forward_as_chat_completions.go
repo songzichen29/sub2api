@@ -33,6 +33,13 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	body []byte,
 	parsed *ParsedRequest,
 ) (*ForwardResult, error) {
+	if account != nil && account.Extra["proxy_pool"] != nil && !account.proxyLeased {
+		releaseProxy, proxyErr := leaseProxy(ctx, s.accountRepo, &account)
+		if proxyErr != nil {
+			return nil, proxyErr
+		}
+		defer releaseProxy()
+	}
 	startTime := time.Now()
 	if err := rejectGeminiAccountOnAnthropicChain(account); err != nil {
 		return nil, err

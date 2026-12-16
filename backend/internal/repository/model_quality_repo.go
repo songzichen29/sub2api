@@ -503,3 +503,25 @@ func (r *modelQualityRepository) RecentStats(ctx context.Context, planID string,
 	}
 	return out, rows.Err()
 }
+
+func (r *modelQualityRepository) ReviewPelican(ctx context.Context, id string, reviewer int64, verdict, reason string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	run, err := scanQualityRun(tx.QueryRowContext(ctx, "SELECT "+qualityRunColumns+" FROM model_quality_runs WHERE id=? FOR UPDATE", id))
+	if err != nil {
+		return err
+	}
+	if run.FinishedAt == nil || run.Verdict != "unknown" || run.Target.Benchmark != "pelican" || run.Result == nil || run.Result.HTML == "" {
+		return service.ErrReviewUnavailable
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO quality_human_reviews(run_id,reviewer,verdict,reason) VALUES(?,?,?,?)", id, reviewer, verdict, reason); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE model_quality_runs SET verdict=?,status='succeeded',reason=? WHERE id=?", verdict, "人工复核："+reason, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

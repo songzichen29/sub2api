@@ -1963,7 +1963,7 @@ type openAIResponsesCompatibilityOptions struct {
 }
 
 func normalizeOpenAIResponsesCompatibilityBodyWithOptions(body []byte, account *Account, opts openAIResponsesCompatibilityOptions) ([]byte, bool, error) {
-	if account == nil || !account.IsOpenAI() {
+	if account == nil || !account.IsOpenAI() || account.IsOpenAISIWC() {
 		return body, false, nil
 	}
 	// Apply the config-aware legacy ingress first. The legacy websocket helper
@@ -2596,7 +2596,11 @@ func (s *OpenAIGatewayService) evaluateOpenAIFastPolicy(ctx context.Context, acc
 		}
 		settings = fetched
 	}
-	return evaluateOpenAIFastPolicyWithSettings(settings, openAIFastPolicyUserID(ctx), account, model, tier)
+	action, errMsg = evaluateOpenAIFastPolicyWithSettings(settings, openAIFastPolicyUserID(ctx), account, model, tier)
+	if account.IsOpenAISIWC() {
+		errMsg = OpenAIClientText(errMsg)
+	}
+	return action, errMsg
 }
 
 // evaluateOpenAIFastPolicyWithSettings is the pure-function core extracted so

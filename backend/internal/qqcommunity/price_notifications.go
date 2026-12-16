@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"log/slog"
 	"net/url"
 	"slices"
@@ -447,7 +446,8 @@ func (s *Service) sendPriceNotification(ctx context.Context, c Config, j Job, te
 		return ErrDisabled
 	}
 	if j.EventType == rankingNotificationEvent {
-		text = `<qqbot-at-user id="` + html.EscapeString(j.MemberID) + `" />` + "\n" + text
+		_, err := s.sendOneBot(ctx, c, j, text, nil)
+		return err
 	}
 	if len([]rune(text)) > 1800 {
 		return errors.New("通知内容过长")

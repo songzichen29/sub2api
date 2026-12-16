@@ -516,6 +516,8 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 	c = current
 	amount := c.CheckinReward
 	var requirement RechargeRequirement
+	var checkin CheckinConfig
+	counted := true
 	var streakDays int
 	var streakReward GrowthReward
 	if kind == "invite" {
@@ -544,7 +546,7 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 		if !cfg.Enabled {
 			return "签到活动未开启。", nil
 		}
-		requirement = cfg.RechargeRequirement
+		checkin = cfg
 		streakReward = cfg.streakReward()
 		streakDays = cfg.streakDays()
 		amount, err = randomCheckinAmount(cfg)
@@ -579,13 +581,17 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 		}
 		return "该邀请奖励已发放。", nil
 	}
-	if kind == "checkin" && requirement.enabled() {
-		eligibility, eligibilityErr := requirement.eligibility(ctx, tx, userID, true)
-		if eligibilityErr != nil {
-			return "", eligibilityErr
+	if kind == "checkin" {
+		eligible, detail, e := checkin.checkEligibility(ctx, tx, userID, rewardAt, true)
+		if e != nil {
+			return "", e
 		}
-		if !requirement.satisfied(eligibility) {
-			return requirement.failure("签到", eligibility), nil
+		if !eligible {
+			return detail, nil
+		}
+		counted, _, err = checkin.checkCountingEligibility(ctx, tx, userID, rewardAt, true)
+		if err != nil {
+			return "", err
 		}
 	}
 	key := fmt.Sprintf("checkin:%d:%s", userID, rewardDay)
@@ -624,8 +630,11 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 			return "邀请人今日奖励次数已达上限。", nil
 		}
 	}
+	if err = checkRewardBudget(ctx, tx, c, amount, rewardAt); err != nil {
+		return "", err
+	}
 	var rewardID int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO qqc_rewards(reward_key,app_id,group_id,member_id,user_id,kind,source_user_id,source_member_id,amount,created_at) VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,0),$8,$9,$10) ON CONFLICT(reward_key) DO NOTHING RETURNING id`, key, c.AppID, j.GroupID, recipientMember, userID, kind, sourceUser, sourceMember, amount, rewardAt).Scan(&rewardID)
+	err = tx.QueryRowContext(ctx, `INSERT INTO qqc_rewards(reward_key,app_id,group_id,member_id,user_id,kind,source_user_id,source_member_id,amount,created_at,counts_for_streak) VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,0),$8,$9,$10,$11) ON CONFLICT(reward_key) DO NOTHING RETURNING id`, key, c.AppID, j.GroupID, recipientMember, userID, kind, sourceUser, sourceMember, amount, rewardAt, counted).Scan(&rewardID)
 	if errors.Is(err, sql.ErrNoRows) {
 		if kind == "checkin" {
 			return "今日已签到。", nil
@@ -634,6 +643,11 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 	}
 	if err != nil {
 		return "", err
+	}
+	if kind == "checkin" {
+		if err = issueRewardCoupon(ctx, tx, userID, kind, key, rewardAt); err != nil {
+			return "", err
+		}
 	}
 	// Ledger, user balance, and visible balance history commit together. No recharge rebate.
 	result, err := tx.ExecContext(ctx, `UPDATE users SET balance=balance+$1,updated_at=NOW() WHERE id=$2 AND status='active' AND deleted_at IS NULL`, amount, userID)
@@ -658,15 +672,13 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 	var streak int
 	var bonus bool
 	if kind == "checkin" {
-		streak, bonus, err = grantStreak(ctx, tx, c, j, userID, rewardAt, streakReward, streakDays)
-		if err != nil {
-			return "", err
+		if counted {
+			streak, bonus, err = grantStreak(ctx, tx, c, j, userID, rewardAt, streakReward, streakDays)
+			if err != nil {
+				return "", err
+			}
 		}
-		cfg, configErr := loadCheckinConfig(ctx, tx, c.CheckinReward)
-		if configErr != nil {
-			return "", configErr
-		}
-		if _, _, _, err = settleGrowthForUser(ctx, tx, c, j, userID, cfg, rewardAt); err != nil {
+		if _, _, _, err = settleGrowthForUser(ctx, tx, c, j, userID, checkin, rewardAt); err != nil {
 			return "", err
 		}
 	}
@@ -678,6 +690,9 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 		return fmt.Sprintf("🎁 邀请奖励已发放：USD %.2f", amount), nil
 	}
 	text := fmt.Sprintf("✅ **签到成功**\n到账：USD %.2f\n连签 %d 天", amount, streak)
+	if !counted {
+		return fmt.Sprintf("✅ 签到成功，到账 USD %.2f。本次未满足天数计入条件，不计连签。", amount), nil
+	}
 	if bonus {
 		text += "\n\n连签奖励：" + streakReward.description() + "\n" + streakReward.deliveryNote()
 	}

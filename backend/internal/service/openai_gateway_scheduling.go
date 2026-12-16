@@ -294,7 +294,7 @@ func (s *OpenAIGatewayService) SelectAccountForModel(ctx context.Context, groupI
 // SelectAccountForModelWithExclusions selects an account supporting the requested model while excluding specified accounts.
 // SelectAccountForModelWithExclusions 选择支持指定模型的账号，同时排除指定的账号。
 func (s *OpenAIGatewayService) SelectAccountForModelWithExclusions(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*Account, error) {
-	return selectWithGroupFallback(ctx, groupID, requestedModel, s.loadFallbackGroup, func(ctx context.Context, id *int64) (*Account, error) {
+	return selectWithRouting(ctx, s.accountRepo, groupID, requestedModel, s.loadFallbackGroup, func(ctx context.Context, id *int64) (*Account, error) {
 		return s.selectAccountForModelWithExclusions(s.withOpenAIQuotaAutoPauseContext(ctx), id, PlatformOpenAI, sessionHash, requestedModel, excludedIDs, false, 0, "", false)
 	})
 }
@@ -415,6 +415,9 @@ func openAICompositePoolAllowsAccount(ctx context.Context, account *Account) boo
 // 单平台请求保持原 NormalizeOpenAICompatiblePlatform 相等语义；
 // 池请求改为候选池成员校验（池 immutable，选号/重试不塌缩）。
 func openAISchedulingPlatformMatchesAccount(ctx context.Context, account *Account, platform string) bool {
+	if !account.SIWCAllowed(ctx) {
+		return false
+	}
 	if openAICompositePoolActive(ctx) {
 		return openAICompositePoolAllowsAccount(ctx, account)
 	}
@@ -434,6 +437,14 @@ func openAISchedulingPlatformMatchesAccount(ctx context.Context, account *Accoun
 // requireCompact 透传给上游 supportsOpenAIRequestModel：GPT-5.5 退役判定按
 // compact 语义解析公开别名投影后的上游模型名。
 func openAISchedulingModelSupported(ctx context.Context, account *Account, requestedModel string, requireCompact bool) bool {
+	if ctx != nil {
+		if route, _ := ctx.Value(siwcCompatibilityKey{}).(*SIWCCompatibilityRoute); !route.Allows(account) {
+			return false
+		}
+	}
+	if account.IsOpenAISIWC() && (requireCompact || isOpenAIImageModel(requestedModel)) {
+		return false
+	}
 	if account == nil || requestedModel == "" {
 		return true
 	}
@@ -1319,7 +1330,7 @@ func openAIAccountWaitCandidates(accounts []*Account) []AccountWaitCandidate {
 
 // SelectAccountWithLoadAwareness selects an account with load-awareness and wait plan.
 func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*AccountSelectionResult, error) {
-	return selectWithGroupFallback(ctx, groupID, requestedModel, s.loadFallbackGroup, func(ctx context.Context, id *int64) (*AccountSelectionResult, error) {
+	return selectWithRouting(ctx, s.accountRepo, groupID, requestedModel, s.loadFallbackGroup, func(ctx context.Context, id *int64) (*AccountSelectionResult, error) {
 		return s.selectLegacyAccountInGroup(ctx, id, sessionHash, requestedModel, excludedIDs)
 	})
 }

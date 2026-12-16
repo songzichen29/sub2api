@@ -396,16 +396,14 @@ func (s *ConcurrencyService) AcquireUserSlot(ctx context.Context, userID int64, 
 	if group, ok := ctx.Value(ctxkey.Group).(*Group); ok && group != nil && group.ID > 0 && group.UserConcurrencyLimit > 0 {
 		return s.acquireUserGroupSlot(ctx, userID, group.ID, maxConcurrency, group.UserConcurrencyLimit)
 	}
+	requestID := generateRequestID()
 	// If maxConcurrency is 0 or negative, no limit
 	if maxConcurrency <= 0 {
-		return &AcquireResult{
+		return s.bindFallbackConcurrency(ctx, &AcquireResult{
 			Acquired:    true,
 			ReleaseFunc: func() {}, // no-op
-		}, nil
+		}, userID, 0, maxConcurrency, requestID), nil
 	}
-
-	// Generate unique request ID for this slot
-	requestID := generateRequestID()
 
 	acquired, err := s.cache.AcquireUserSlot(ctx, userID, maxConcurrency, requestID)
 	if err != nil {
@@ -413,7 +411,7 @@ func (s *ConcurrencyService) AcquireUserSlot(ctx context.Context, userID int64, 
 	}
 
 	if acquired {
-		return &AcquireResult{
+		return s.bindFallbackConcurrency(ctx, &AcquireResult{
 			Acquired: true,
 			ReleaseFunc: func() {
 				bgCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -422,7 +420,7 @@ func (s *ConcurrencyService) AcquireUserSlot(ctx context.Context, userID int64, 
 					logger.LegacyPrintf("service.concurrency", "Warning: failed to release user slot for %d (req=%s): %v", userID, requestID, err)
 				}
 			},
-		}, nil
+		}, userID, 0, maxConcurrency, requestID), nil
 	}
 
 	return &AcquireResult{

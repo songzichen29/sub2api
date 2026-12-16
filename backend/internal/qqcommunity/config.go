@@ -37,9 +37,10 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	// requests so it cannot collect evidence or authorize queued punishments.
 	decoded.Moderation.ReportEnabled = false
 	var history struct {
-		Messages    *int `json:"history_messages"`
-		Turns       *int `json:"history_turns"`
-		RuntimeChat struct {
+		RewardBudget json.RawMessage `json:"reward_budget_daily"`
+		Messages     *int            `json:"history_messages"`
+		Turns        *int            `json:"history_turns"`
+		RuntimeChat  struct {
 			PrivateChatEnabled *bool    `json:"private_chat_enabled"`
 			PrivateUsers       []string `json:"private_users"`
 		} `json:"runtime_chat"`
@@ -69,6 +70,8 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	default:
 		decoded.HistoryMessages = 12
 	}
+	// 旧客户端没有预算字段；只有明确提交 null 才能取消已有上限。
+	decoded.rewardBudgetOmitted = history.RewardBudget == nil
 	*c = Config(decoded)
 	c.retireNativeChat()
 	return nil
@@ -95,7 +98,7 @@ func (s *Service) loadConfig(ctx context.Context, db queryRower) (Config, error)
 	if err = json.Unmarshal([]byte(raw), &c); err != nil {
 		return c, fmt.Errorf("QQ 配置读取失败")
 	}
-	for _, p := range []*string{&c.AppSecret, &c.APIKey, &c.ImageAPIKey} {
+	for _, p := range []*string{&c.AppSecret, &c.APIKey, &c.ImageAPIKey, &c.BackupAPIKey} {
 		if *p != "" {
 			*p, err = s.encryptor.Decrypt(*p)
 			if err != nil {
@@ -146,6 +149,9 @@ func validateConfig(c Config) error {
 	if err := validateGroupPolicies(c); err != nil {
 		return err
 	}
+	if budget := c.RewardBudgetDaily; budget != nil && (math.IsNaN(*budget) || math.IsInf(*budget, 0) || *budget < 0 || *budget > 1000000) {
+		return errors.New("每日余额奖励上限须在 0 到 1000000 USD 之间")
+	}
 	if math.IsNaN(c.RewardAlertDaily) || math.IsInf(c.RewardAlertDaily, 0) || c.RewardAlertDaily < 0 || c.RewardAlertDaily > 1000000 {
 		return errors.New("每日奖励预警线须在 0 到 1000000 USD 之间")
 	}
@@ -173,7 +179,20 @@ func validateConfig(c Config) error {
 	if c.ChatProtocol != "responses" && c.ChatProtocol != "chat_completions" {
 		return errors.New("聊天接口模式不正确")
 	}
-	for _, u := range []string{c.BaseURL, c.ImageBaseURL} {
+	for scene, model := range c.SceneModels {
+		switch scene {
+		case "ambient", "query", "analysis", "vision", "web":
+		default:
+			return errors.New("未知的聊天场景")
+		}
+		if len(model) > 200 || strings.TrimSpace(model) != model {
+			return errors.New("场景模型名称无效")
+		}
+	}
+	if len(c.BackupModel) > 200 || (c.BackupEnabled && (c.BackupBaseURL == "" || c.BackupAPIKey == "" || c.BackupModel == "")) {
+		return errors.New("启用备用连接须填写地址、独立 API Key 和模型")
+	}
+	for _, u := range []string{c.BaseURL, c.ImageBaseURL, c.BackupBaseURL} {
 		if u != "" {
 			if err := validateURL(u); err != nil {
 				return err
@@ -256,6 +275,9 @@ func (s *Service) SaveBasicConfig(ctx context.Context, c Config) (Config, error)
 		}
 		// Knowledge has its own independently versioned module. Legacy clients
 		// saving the full basic configuration must not erase or overwrite it.
+		if c.rewardBudgetOmitted && c.RewardBudgetDaily == nil {
+			c.RewardBudgetDaily = old.RewardBudgetDaily
+		}
 		c.SiteKnowledge = old.SiteKnowledge
 		c.ReplySettings = old.ReplySettings
 		c.InviteReward = old.InviteReward
@@ -277,6 +299,10 @@ func (s *Service) saveConfig(ctx context.Context, update func(Config) Config) (C
 }
 
 func (s *Service) saveConfigChecked(ctx context.Context, update func(Config) (Config, error), section string) (Config, error) {
+	return s.saveConfigTransaction(ctx, update, section, nil)
+}
+
+func (s *Service) saveConfigTransaction(ctx context.Context, update func(Config) (Config, error), section string, beforeCommit func(*transaction, Config) error) (Config, error) {
 	var c Config
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -319,6 +345,8 @@ func (s *Service) saveConfigChecked(ctx context.Context, update func(Config) (Co
 	c.GroupAdmins = normalizeGroupAdmins(c.GroupAdmins)
 	c.Moderation.Exemptions = normalizeModerationExemptions(c.Moderation.Exemptions)
 	c.BaseURL = strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
+	c.BackupBaseURL = strings.TrimRight(strings.TrimSpace(c.BackupBaseURL), "/")
+	c.BackupModel = strings.TrimSpace(c.BackupModel)
 	c.ImageBaseURL = strings.TrimRight(strings.TrimSpace(c.ImageBaseURL), "/")
 	// Exemptions predate per-entry AppID fields. Never reinterpret an existing
 	// member OpenID under a different application, including an unassigned legacy
@@ -341,6 +369,9 @@ func (s *Service) saveConfigChecked(ctx context.Context, update func(Config) (Co
 	if old.BaseURL != "" && old.BaseURL != c.BaseURL && c.APIKey == "" && !c.ClearAPIKey {
 		return c, errors.New("修改中转地址时请重新填写 API Key")
 	}
+	if old.BackupBaseURL != c.BackupBaseURL && old.BackupAPIKey != "" && c.BackupAPIKey == "" && !c.ClearBackupAPIKey {
+		return c, errors.New("修改备用地址时请重新填写或清除备用 API Key")
+	}
 	if old.ImageBaseURL != "" && old.ImageBaseURL != c.ImageBaseURL && c.ImageAPIKey == "" && !c.ClearImageAPIKey {
 		return c, errors.New("修改生图地址时请重新填写或清除生图 API Key")
 	}
@@ -353,6 +384,8 @@ func (s *Service) saveConfigChecked(ctx context.Context, update func(Config) (Co
 	}
 	merge(&c.AppSecret, old.AppSecret, c.ClearAppSecret)
 	merge(&c.APIKey, old.APIKey, c.ClearAPIKey)
+	merge(&c.BackupAPIKey, old.BackupAPIKey, c.ClearBackupAPIKey)
+	c.ClearBackupAPIKey = false
 	merge(&c.ImageAPIKey, old.ImageAPIKey, c.ClearImageAPIKey)
 	c.ClearAppSecret = false
 	c.ClearAPIKey = false
@@ -412,7 +445,7 @@ func (s *Service) saveConfigChecked(ctx context.Context, update func(Config) (Co
 		}
 	}
 	stored := c
-	for _, p := range []*string{&stored.AppSecret, &stored.APIKey, &stored.ImageAPIKey} {
+	for _, p := range []*string{&stored.AppSecret, &stored.APIKey, &stored.ImageAPIKey, &stored.BackupAPIKey} {
 		if *p != "" {
 			if !s.encryptionReady {
 				return c, errors.New("请先配置固定 TOTP_ENCRYPTION_KEY，再保存机器人密钥")
@@ -430,6 +463,11 @@ func (s *Service) saveConfigChecked(ctx context.Context, update func(Config) (Co
 	_, err = tx.ExecContext(ctx, `INSERT INTO settings(key,value,updated_at) VALUES($1,$2,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()`, configKey, string(raw))
 	if err != nil {
 		return c, err
+	}
+	if beforeCommit != nil {
+		if err = beforeCommit(tx, old); err != nil {
+			return c, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return c, err

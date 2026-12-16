@@ -768,6 +768,28 @@ func (s *BillingCacheService) IncrementUserPlatformQuotaUsage(userID int64, plat
 // 余额模式：检查缓存余额 > 0
 // 订阅模式：检查缓存用量未超过限额（Group限额从参数传入）
 func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user *User, apiKey *APIKey, group *Group, subscription *UserSubscription, platforms ...string) error {
+	if isAPIKeyFallbackActive(apiKey) {
+		group, subscription = apiKey.Group, apiKey.fallbackSubscription
+	}
+	if r := fallbackRouting(ctx); r != nil && apiKey == r.apiKey && !isAPIKeyFallbackActive(apiKey) {
+		r.billingAdmission = func(admissionCtx context.Context, candidate *APIKey) (*UserSubscription, error) {
+			var sub *UserSubscription
+			if candidate.Group.IsSubscriptionType() {
+				if r.subscriptions == nil {
+					return nil, ErrSubscriptionNotFound
+				}
+				var err error
+				sub, err = r.subscriptions.GetAPIKeySubscription(admissionCtx, candidate)
+				if err != nil {
+					return nil, err
+				}
+				if _, err = r.subscriptions.ValidateAndCheckLimits(admissionCtx, sub, candidate.Group); err != nil {
+					return nil, err
+				}
+			}
+			return sub, s.CheckBillingEligibility(admissionCtx, candidate.User, candidate, candidate.Group, sub, platforms...)
+		}
+	}
 	// 简易模式 normally bypasses billing, but operators may explicitly keep
 	// API-key rate windows enforced as a DB-authoritative guard.
 	if s != nil && s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
@@ -907,6 +929,9 @@ func (s *BillingCacheService) checkRPM(ctx context.Context, user *User, group *G
 		}
 	}
 
+	if switching, _ := ctx.Value(fallbackBillingAdmissionKey{}).(bool); switching {
+		return nil
+	}
 	// ── 第二层：用户级全局硬上限（始终生效） ──
 	if user.RPMLimit > 0 {
 		count, err := s.userRPMCache.IncrementUserRPM(ctx, user.ID)
@@ -1577,6 +1602,7 @@ func circuitStateString(state billingCircuitBreakerState) string {
 		return "unknown"
 	}
 }
+
 // CheckUserPlatformQuotaEligibilityForRequest checks the selected platform after a composite-pool account is chosen.
 func (s *BillingCacheService) CheckUserPlatformQuotaEligibilityForRequest(ctx context.Context, user *User, group *Group, subscription *UserSubscription, platform string) error {
 	if s == nil || s.cfg.RunMode == config.RunModeSimple || user == nil {

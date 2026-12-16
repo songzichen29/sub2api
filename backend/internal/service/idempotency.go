@@ -513,6 +513,9 @@ func (c *IdempotencyCoordinator) conflictWithRetryAfter(base *infraerrors.Applic
 }
 
 func (c *IdempotencyCoordinator) marshalStoredResponse(data any) (string, error) {
+	if safe, ok := data.(interface{ IdempotencyStoredResponse() interface{} }); ok {
+		data = safe.IdempotencyStoredResponse()
+	}
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return "", err

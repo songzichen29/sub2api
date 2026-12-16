@@ -4,6 +4,7 @@ import type { QQGrowthReward } from './qqcommunity'
 export interface CheckinDay { date: string; amount: number; source: 'website' | 'qq' }
 export interface CheckinBonus { reward: QQGrowthReward; status: string }
 export interface UserCheckin {
+  eligibility_rule?: string; counting_rule?: string
   today: string; month: string; server_time: string; next_reset_at: string
   enabled: boolean; eligible: boolean; checked_in: boolean; can_checkin: boolean
   today_amount: number; today_source: string; min_amount: number; max_amount: number

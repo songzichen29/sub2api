@@ -33,7 +33,7 @@ func (s *GatewayService) SelectAccountForModel(ctx context.Context, groupID *int
 
 // SelectAccountForModelWithExclusions selects an account supporting the requested model while excluding specified accounts.
 func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*Account, error) {
-	return selectWithGroupFallback(ctx, groupID, requestedModel, s.resolveGroupByID, func(ctx context.Context, id *int64) (*Account, error) {
+	return selectWithRouting(ctx, s.accountRepo, groupID, requestedModel, s.resolveGroupByID, func(ctx context.Context, id *int64) (*Account, error) {
 		return s.selectAccountForModelWithExclusionsInGroup(ctx, id, sessionHash, requestedModel, excludedIDs)
 	})
 }
@@ -119,7 +119,7 @@ func (s *GatewayService) selectAccountForModelWithExclusionsInGroup(ctx context.
 // metadataUserID: 用于客户端亲和调度，从中提取客户端 ID
 // sub2apiUserID: 系统用户 ID，用于二维亲和调度
 func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, metadataUserID string, sub2apiUserID int64) (*AccountSelectionResult, error) {
-	return selectWithGroupFallback(ctx, groupID, requestedModel, s.resolveGroupByID, func(ctx context.Context, id *int64) (*AccountSelectionResult, error) {
+	return selectWithRouting(ctx, s.accountRepo, groupID, requestedModel, s.resolveGroupByID, func(ctx context.Context, id *int64) (*AccountSelectionResult, error) {
 		return s.selectAccountWithLoadAwarenessInGroup(ctx, id, sessionHash, requestedModel, excludedIDs, metadataUserID, sub2apiUserID)
 	})
 }

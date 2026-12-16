@@ -452,7 +452,7 @@ func (s *Service) drawLotteryCount(ctx context.Context, c Config, j Job, count i
 		}
 	}
 	result = lotteryResult(cfg, state, draws)
-	if err = settleLotteryDraws(ctx, tx, c, j, uid, cfg, state, draws, requestKey, result); err != nil {
+	if err = settleLotteryDraws(ctx, tx, current, j, uid, cfg, state, draws, requestKey, result); err != nil {
 		return "", err
 	}
 	// Persist the result before delivery for auditing and message deduplication.
@@ -469,7 +469,11 @@ func (s *Service) drawLotteryCount(ctx context.Context, c Config, j Job, count i
 // Both entry points settle against the same ledger in the caller's transaction.
 // The caller must hold the lottery configuration and user (274) locks.
 func settleLotteryDraws(ctx context.Context, tx *transaction, c Config, j Job, uid int64, cfg LotteryConfig, state LotteryState, draws []lotteryOutcome, requestKey, result string) error {
+	at := time.Now()
 	for i, draw := range draws {
+		if err := checkRewardBudget(ctx, tx, c, draw.prize.Amount, at); err != nil {
+			return err
+		}
 		prize, guaranteed := draw.prize, draw.guaranteed
 		source := "recharge"
 		if int64(i) < state.BonusRemaining {
@@ -504,7 +508,10 @@ func settleLotteryDraws(ctx context.Context, tx *transaction, c Config, j Job, u
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO qqc_rewards(reward_key,app_id,group_id,member_id,user_id,kind,amount) VALUES($1,$2,$3,$4,$5,'lottery',$6)`, fmt.Sprintf("lottery:%d", drawID), c.AppID, j.GroupID, j.MemberID, uid, prize.Amount); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO qqc_rewards(reward_key,app_id,group_id,member_id,user_id,kind,amount,created_at) VALUES($1,$2,$3,$4,$5,'lottery',$6,$7)`, fmt.Sprintf("lottery:%d", drawID), c.AppID, j.GroupID, j.MemberID, uid, prize.Amount, at); err != nil {
+			return err
+		}
+		if err = issueRewardCoupon(ctx, tx, uid, "lottery", fmt.Sprintf("lottery:%d", drawID), at); err != nil {
 			return err
 		}
 		// Zero-value prizes still consume a draw. The active account is locked

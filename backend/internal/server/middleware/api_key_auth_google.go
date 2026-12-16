@@ -191,6 +191,12 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 			}
 		}
 
+		pricingCtx, priceErr := apiKeyService.FreezeGroupRates(c.Request.Context(), apiKey)
+		if priceErr != nil {
+			abortWithGoogleError(c, 503, "分组计费倍率读取失败")
+			return
+		}
+		c.Request = c.Request.WithContext(apiKeyService.WithKeyFallback(pricingCtx, apiKey, subscriptionService))
 		_ = apiKeyService.TouchLastUsed(c.Request.Context(), apiKey.ID)
 		c.Next()
 	}

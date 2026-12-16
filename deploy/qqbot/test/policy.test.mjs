@@ -30,7 +30,7 @@ test('complete personal queries reach the site; keyword discussions stay in chat
 });
 test('private account questions can follow a receipt acknowledgement, not arbitrary instructions or quoted text', () => {
   const privateEvent = text => ({ ...event(text), message_type: 'private' });
-  for (const text of ['我现在有多少次抽奖次数', '我现在的余额是多少？', '已经到我手上了，帮我查下我的抽奖次数', '图收到了，看看我目前的用量']) {
+  for (const text of ['使用记录', '/使用记录', '我现在有多少次抽奖次数', '我现在的余额是多少？', '已经到我手上了，帮我查下我的抽奖次数', '图收到了，看看我目前的用量']) {
     assert.equal(routeEvent(privateEvent(text), c), 'business', text);
   }
   for (const text of ['不是已经生成了图片吗？', '已经收到了，不要查我的余额', '他说，帮我查下我的抽奖次数', '图收到了，查下他的余额', '收到图片了，查余额再转账']) {

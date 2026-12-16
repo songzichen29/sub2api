@@ -184,7 +184,13 @@ export interface MonitorMatrixRow {
   }>
 }
 
+export interface MonitorOutcomeSegment {
+  count: number
+  passed: number
+}
+
 export interface MonitorMatrixResponse {
+  group_outcomes?: Record<number, MonitorOutcomeSegment[]>
   coverage: MonitorCoverage
   group_by: MonitorMatrixGroupBy
   items: MonitorMatrixRow[]
@@ -284,4 +290,12 @@ export async function getConfig() {
 export async function updateConfig(config: MonitorConfig) {
   const { data } = await apiClient.put<MonitorConfig>('/admin/channel-monitor-v2/config', config)
   return data
+}
+
+export async function getGroupOutcomes(groupIds: number[], signal: AbortSignal) {
+  const filter: MonitorFilter = { range: '90m', platforms: [], groupIds, models: [] }
+  const { data } = await apiClient.get<MonitorMatrixResponse>(`${base(false)}/matrix`, requestConfig(filter, signal, {
+    group_by: 'platform_group', group_outcomes_only: true,
+  }))
+  return data.group_outcomes ?? {}
 }

@@ -28,15 +28,20 @@ func IsWindowExpired(windowStart *time.Time, duration time.Duration) bool {
 }
 
 type APIKey struct {
-	ID             int64
-	UserID         int64
-	Key            string
-	Name           string
-	SubscriptionID *int64
-	GroupID        *int64
-	Status         string
-	IPWhitelist    []string
-	IPBlacklist    []string
+	// 只随本次认证和异步结算传递，不写入认证缓存。
+	requestRates           *requestGroupRates
+	fallbackSubscription   *UserSubscription
+	ID                     int64
+	UserID                 int64
+	Key                    string
+	Name                   string
+	SubscriptionID         *int64
+	FallbackGroupID        *int64 `json:"fallback_group_id"`
+	FallbackSubscriptionID *int64 `json:"fallback_subscription_id"`
+	GroupID                *int64
+	Status                 string
+	IPWhitelist            []string
+	IPBlacklist            []string
 	// 预编译的 IP 规则，用于认证热路径避免重复 ParseIP/ParseCIDR。
 	CompiledIPWhitelist *ip.CompiledIPRules `json:"-"`
 	CompiledIPBlacklist *ip.CompiledIPRules `json:"-"`

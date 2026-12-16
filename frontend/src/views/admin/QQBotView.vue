@@ -128,6 +128,22 @@
             <label class="space-y-1">{{ t('qqbot.chatModel') }}<input v-model.trim="form.chat_model" list="qq-chat-models" class="input" /><datalist id="qq-chat-models"><option v-for="model in chatModels" :key="model" :value="model" /></datalist><button type="button" class="btn btn-secondary" :disabled="modelsBusy" @click="loadModels('chat')">{{ t('qqbot.fetchModels') }}</button></label>
             <label class="space-y-1">{{ t('qqbot.protocol') }}<select v-model="form.chat_protocol" class="input"><option value="chat_completions">Chat Completions</option><option value="responses">Responses</option></select></label>
           </div>
+          <details>
+            <summary class="cursor-pointer text-sm">分场景模型与备用连接</summary>
+            <div class="mt-3 grid gap-3 md:grid-cols-2">
+              <label v-for="(label, scene) in sceneLabels" :key="scene" class="space-y-1">{{ label }}
+                <input v-model.trim="form.scene_models[scene]" class="input" list="qq-chat-models" :placeholder="form.chat_model" />
+              </label>
+            </div>
+            <label class="mt-4 flex items-center gap-2"><input v-model="form.backup_enabled" type="checkbox" />主连接不可用时启用备用连接</label>
+            <p class="text-sm text-gray-500">备用连接沿用聊天协议，可接收当前对话。已调用工具或生成结果后不重试。</p>
+            <div class="mt-3 grid gap-3 md:grid-cols-2">
+              <label>备用地址<input v-model.trim="form.backup_base_url" class="input" /></label>
+              <label>备用模型<input v-model.trim="form.backup_model" class="input" /></label>
+              <label>备用 API Key<input v-model="form.backup_api_key" class="input" type="password" autocomplete="new-password" :placeholder="secretHint(form.backup_api_key_set)" /></label>
+              <label class="flex items-center gap-2"><input v-model="form.clear_backup_api_key" type="checkbox" />清除备用密钥</label>
+            </div>
+          </details>
           <details><summary class="cursor-pointer text-sm">{{ t('qqbot.workspace.advanced') }}</summary><label class="mt-3 block space-y-1">{{ t('qqbot.systemPrompt') }}<textarea v-model="form.system_prompt" rows="3" class="input" /></label>
           <div class="grid gap-4 md:grid-cols-2">
             <label class="space-y-1">{{ t('qqbot.maxTokens') }}<input v-model.number="form.max_output_tokens" data-testid="max-output-tokens" class="input" type="number" min="64" max="8192" /></label>
@@ -136,6 +152,8 @@
         </section>
         <div v-show="activeTab === 'runtime-chat'" id="qqbot-settings-panel-runtime-chat" role="tabpanel" aria-labelledby="qqbot-settings-tab-runtime-chat">
           <QQBotRuntimeSettings v-model="runtimeChat" :status="runtime?.chat_runtime" :groups="allowedGroups" :policies="groupPolicies" :group-names="groupNames" />
+          <QQAnswerQuality v-if="activeTab === 'runtime-chat' && runtimeChat.enabled && form.app_id === savedAppId"
+            :groups="allowedGroups" :labels="groupLabels" />
         </div>
         <div v-show="activeTab === 'knowledge'" id="qqbot-settings-panel-knowledge" role="tabpanel" aria-labelledby="qqbot-settings-tab-knowledge">
           <QQBotKnowledgeSettings v-model="siteKnowledge" />
@@ -160,6 +178,13 @@
         </section>
         <section v-show="activeTab === 'limits'" id="qqbot-settings-panel-limits" role="tabpanel" aria-labelledby="qqbot-settings-tab-limits" class="card space-y-4 p-6">
           <label class="block space-y-1">{{ t('qqbot.workspace.rewardAlert') }}<input v-model.number="form.reward_alert_daily" class="input" type="number" min="0" max="1000000" step="0.01" /></label><p class="text-xs text-gray-500">{{ t('qqbot.workspace.rewardAlertHelp') }}</p>
+          <label class="block space-y-1">
+            {{ t('qqbot.workspace.rewardBudget') }}
+            <input class="input" type="number" min="0" max="1000000" step="0.01"
+              :value="form.reward_budget_daily" :placeholder="t('qqbot.workspace.noBudget')"
+              @input="form.reward_budget_daily = ($event.target as HTMLInputElement).value === '' ? null : ($event.target as HTMLInputElement).valueAsNumber" />
+          </label>
+          <p class="text-sm text-gray-500">{{ t('qqbot.workspace.rewardBudgetHelp') }}</p>
           <h2 class="text-lg font-semibold">{{ t('qqbot.limits') }}</h2><p class="text-sm text-gray-500">{{ t('qqbot.limitsHelp') }}</p>
           <div class="grid gap-4 md:grid-cols-2">
             <label v-for="field in limitFields" :key="field.key" class="space-y-1">{{ t(`qqbot.${field.label}`) }}<input v-model.number="form[field.key]" type="number" min="0" :max="field.max" class="input" /></label>
@@ -207,6 +232,7 @@ import { configSections, pickSection, cloneConfig, type ConfigSection } from '@/
 import type { QQConfigChange } from '@/api/qqcommunity'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import QQAnswerQuality from '@/components/admin/qqbot/QQAnswerQuality.vue'
 import QQBotRuntimeSettings from '@/components/admin/qqbot/QQBotRuntimeSettings.vue'
 import QQBotKnowledgeSettings from '@/components/admin/qqbot/QQBotKnowledgeSettings.vue'
 import QQBotGroupAdminSettings from '@/components/admin/qqbot/QQBotGroupAdminSettings.vue'
@@ -245,6 +271,7 @@ watch(activeTab, tab => { if (route && router && route.query.tab !== tab) void r
 watch(() => route?.path, async () => { activeTab.value = tabs.find(tab => tab.key === route?.query.tab)?.key || (groupMode.value ? 'groups' : 'connection'); busy.value = true; try { apply(await qqbotAPI.config()) } catch (e) { error.value = message(e) } finally { busy.value = false } })
 watch(() => route?.query.tab, value => { const tab = tabs.find(tab => tab.key === value); if (tab) activeTab.value = tab.key })
 const settingsForm = ref<HTMLFormElement | null>(null)
+const sceneLabels = { ambient: '自主接话与热群', query: '站内查询', analysis: '数据分析', vision: '看图', web: '联网搜索' }
 const form = ref<QQBotConfig | null>(null)
 const siteKnowledge = computed({
   get: () => form.value?.site_knowledge ?? defaultSiteKnowledgeConfig(),
@@ -339,7 +366,7 @@ function apply(c: QQBotConfig, updateBaseline = true) {
     savedAppId.value = c.app_id
     savedGroupNameSource.value = { appID: c.app_id, sandbox: c.sandbox, revision: c.section_versions?.connection || '', groups: [...c.allowed_groups] }
   }
-  form.value = cloneConfig({ ...c, command_reply_format: c.command_reply_format || 'image', notification_quiet_hours: c.notification_quiet_hours ?? { enabled: false, start_hour: 23, end_hour: 8 }, chat_disabled: c.chat_disabled ?? false, group_policies: c.group_policies ?? [], reward_alert_daily: c.reward_alert_daily ?? 0, custom_commands: (c.custom_commands ?? []).map(command => ({ ...command, command: command.command.replace(/^\//, '') })), site_knowledge: { ...defaultSiteKnowledgeConfig(), ...c.site_knowledge } })
+  form.value = cloneConfig({ ...c, scene_models: c.scene_models ?? {}, command_reply_format: c.command_reply_format || 'image', notification_quiet_hours: c.notification_quiet_hours ?? { enabled: false, start_hour: 23, end_hour: 8 }, chat_disabled: c.chat_disabled ?? false, group_policies: c.group_policies ?? [], reward_alert_daily: c.reward_alert_daily ?? 0, custom_commands: (c.custom_commands ?? []).map(command => ({ ...command, command: command.command.replace(/^\//, '') })), site_knowledge: { ...defaultSiteKnowledgeConfig(), ...c.site_knowledge } })
   runtimeChat.value = { ...defaultRuntimeChatConfig(), ...c.runtime_chat, enabled: true }
   moderation.value = { ...defaultModerationConfig(), ...c.moderation }
   healthNotifications.value = { ...defaultHealthNotificationConfig(), ...c.health_notifications }

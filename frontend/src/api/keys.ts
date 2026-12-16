@@ -66,9 +66,15 @@ export async function create(
   quota?: number,
   expiresInDays?: number,
   rateLimitData?: { rate_limit_5h?: number; rate_limit_1d?: number; rate_limit_7d?: number },
-  subscriptionId?: number | null
+  subscriptionId?: number | null,
+  fallbackGroupId?: number | null,
+  fallbackSubscriptionId?: number | null
 ): Promise<ApiKey> {
   const payload: CreateApiKeyRequest = { name }
+  if (fallbackGroupId) {
+    payload.fallback_group_id = fallbackGroupId
+    payload.fallback_subscription_id = fallbackSubscriptionId
+  }
   if (subscriptionId !== undefined) payload.subscription_id = subscriptionId
   if (groupId !== undefined) {
     payload.group_id = groupId
@@ -159,7 +165,13 @@ export async function toggleStatus(id: number, status: 'active' | 'disabled'): P
   return update(id, { status })
 }
 
+export async function regenerate(id: number): Promise<ApiKey> {
+  const { data } = await apiClient.post<ApiKey>(`/keys/${id}/regenerate`)
+  return data
+}
+
 export const keysAPI = {
+  regenerate,
   list,
   getById,
   create,

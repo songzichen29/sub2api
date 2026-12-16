@@ -1883,6 +1883,9 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 	if account == nil {
 		return false, "account_nil"
 	}
+	if !fallbackAccountAllowed(ctx, account) {
+		return false, "fallback_account_policy"
+	}
 	if source, ok := CompositeRouteSourceFromContext(ctx); ok && source == CompositeRouteSourceAccount {
 		if publicModel, modelOK := RequestedPublicModelFromContext(ctx); modelOK && !CompositeAccountMeetsClaimTier(ctx, account, publicModel) {
 			return false, "account_model_not_owned"
@@ -2258,7 +2261,7 @@ func (s *OpenAIGatewayService) SelectAccountWithSchedulerForImages(
 	requiredCapability OpenAIImagesCapability,
 ) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
 	var decision OpenAIAccountScheduleDecision
-	selection, err := selectWithGroupFallback(ctx, groupID, requestedModel, s.loadFallbackGroup, func(ctx context.Context, id *int64) (*AccountSelectionResult, error) {
+	selection, err := selectWithRouting(ctx, s.accountRepo, groupID, requestedModel, s.loadFallbackGroup, func(ctx context.Context, id *int64) (*AccountSelectionResult, error) {
 		var selected *AccountSelectionResult
 		var err error
 		selected, decision, err = s.selectImagesInGroup(ctx, id, sessionHash, requestedModel, excludedIDs, requiredCapability)
@@ -2305,9 +2308,12 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	// Even when input reconstruction is possible, do not expand its account pool.
 	if previousResponseID != "" {
 		ctx = context.WithValue(ctx, groupFallbackAttemptKey{}, true)
+		if !previousResponseCanMove {
+			ctx = context.WithValue(ctx, continuationOwnerKey{}, continuationOwner{s.getOpenAIWSStateStore(), previousResponseID})
+		}
 	}
 	var decision OpenAIAccountScheduleDecision
-	selection, err := selectWithGroupFallback(ctx, groupID, requestedModel, s.loadFallbackGroup, func(ctx context.Context, id *int64) (*AccountSelectionResult, error) {
+	selection, err := selectWithRouting(ctx, s.accountRepo, groupID, requestedModel, s.loadFallbackGroup, func(ctx context.Context, id *int64) (*AccountSelectionResult, error) {
 		var selected *AccountSelectionResult
 		var err error
 		selected, decision, err = s.selectAccountWithSchedulerInGroup(ctx, id, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)

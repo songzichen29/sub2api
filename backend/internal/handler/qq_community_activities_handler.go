@@ -66,7 +66,7 @@ func (h *QQCommunityHandler) SaveCheckinConfig(c *gin.Context) {
 	if !requireQQBotAdmin(c) {
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16384)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
 	cfg := qqcommunity.CheckinConfig{RechargeRequirement: qqcommunity.RechargeRequirement{RechargeWindowDays: qqcommunity.DefaultRechargeWindowDays}}
 	if c.ShouldBindJSON(&cfg) != nil {
 		response.BadRequest(c, "签到配置格式不正确")

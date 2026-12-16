@@ -122,6 +122,7 @@ func registerRoutes(
 	v1.GET("/qq-bot/onebot/ws", h.QQBot.OneBot)
 	v1.GET("/qq-bot/runtime/config", h.QQBot.ChatRuntime)
 	v1.POST("/qq-bot/runtime/status", h.QQBot.ChatRuntime)
+	v1.POST("/qq-bot/runtime/answer-quality", h.QQBot.ChatRuntime)
 	v1.POST("/qq-bot/runtime/tools", h.QQBot.ChatRuntimeTools)
 	v1.POST("/qq-bot/runtime/ingress", h.QQBot.ChatRuntimeIngress)
 
@@ -141,7 +142,7 @@ func registerRoutes(
 	routes.RegisterAdminRoutes(v1, h, adminAuth, auditLog, stepUpAuth, settingService, panelRateLimiter)
 	routes.RegisterMCPRoutes(v1, h, auditLog, stepUpAuth, settingService, panelRateLimiter, cfg.CORS.AllowedOrigins, redisClient)
 	routes.RegisterMCPOAuthRoutes(r, v1, h, redisClient)
-	routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg)
+	routes.RegisterGatewayRoutes(r, h, apiKeyAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, cfg, jwtAuth)
 	routes.RegisterPaymentRoutes(v1, h.Payment, h.Invoice, h.PaymentWebhook, h.Admin.Payment, h.Admin.Invoice, jwtAuth, adminAuth, auditLog, settingService, panelRateLimiter, redisClient)
 
 	handler.RegisterPageRoutes(v1, cfg.Pricing.DataDir, gin.HandlerFunc(jwtAuth), gin.HandlerFunc(adminAuth), settingService)

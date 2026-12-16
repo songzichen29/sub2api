@@ -19,10 +19,11 @@ type GrowthConfig struct {
 }
 
 func checkinProgress(ctx context.Context, db queryRower, uid int64, at time.Time) (total, streak int, err error) {
-	err = db.QueryRowContext(ctx, `WITH dates AS (
- SELECT DISTINCT (created_at AT TIME ZONE 'Asia/Shanghai')::date AS d FROM qqc_rewards WHERE user_id=$1 AND kind='checkin' AND created_at <= $2
-), ordered AS (SELECT d,ROW_NUMBER() OVER(ORDER BY d DESC)::int AS n,MAX(d) OVER() AS last_day FROM dates)
-SELECT COUNT(*),COUNT(*) FILTER(WHERE last_day >= $3::date-1 AND d=last_day-(n-1)) FROM ordered`, uid, at, day(at)).Scan(&total, &streak)
+	err = db.QueryRowContext(ctx, `WITH attendance AS (
+ SELECT (created_at AT TIME ZONE 'Asia/Shanghai')::date AS d,MAX(counts_for_streak) AS counted
+ FROM qqc_rewards WHERE user_id=$1 AND kind='checkin' AND created_at <= $2 GROUP BY 1
+), dates AS (SELECT d FROM attendance WHERE counted=1), ordered AS (SELECT d,ROW_NUMBER() OVER(ORDER BY d DESC)::int AS n,MAX(d) OVER() AS last_day FROM dates)
+SELECT COUNT(*),COUNT(*) FILTER(WHERE last_day >= $3::date-1 AND d=last_day-(n-1) AND last_day=(SELECT MAX(d) FROM attendance)) FROM ordered`, uid, at, day(at)).Scan(&total, &streak)
 	return
 }
 
@@ -110,7 +111,7 @@ func settleGrowthForUser(ctx context.Context, tx *transaction, c Config, j Job, 
 	progress := growthProgress{total: total, streak: streak}
 	var needUsage, needRecharge bool
 	for i, task := range tasks {
-		key := fmt.Sprintf("qq-growth:%d:%s", uid, task.ID)
+		key := task.rewardKey(uid, at)
 		rewards[i] = task.reward()
 		snapshot, status, e := activityRewardSnapshot(ctx, tx, key)
 		err = e
@@ -121,7 +122,7 @@ func settleGrowthForUser(ctx context.Context, tx *transaction, c Config, j Job, 
 		if err != nil {
 			return "", 0, false, err
 		}
-		if claimed[i] || !task.Enabled || !task.reward().enabled() {
+		if claimed[i] || !task.Enabled || !task.reward().enabled() || task.Period == "daily" || task.Period == "weekly" {
 			continue
 		}
 		needUsage = needUsage || task.Kind == "usage_count" || task.Kind == "usage_tokens" || task.Kind == "usage_amount"
@@ -149,14 +150,18 @@ func settleGrowthForUser(ctx context.Context, tx *transaction, c Config, j Job, 
 	if reward := cfg.streakReward(); reward.enabled() {
 		text += fmt.Sprintf("\n连签 %d 天奖励：%s", cfg.streakDays(), reward.description())
 	}
-	text += "\n\n**一次性成长任务**"
+	values, err := taskProgress(ctx, tx, uid, tasks, progress, at, true)
+	if err != nil {
+		return "", 0, false, err
+	}
+	text += "\n\n**成长任务进度**"
 	if len(tasks) == 0 {
 		text += "\n暂无任务。"
 	}
 	grants := 0
 	balanceChanged := false
 	for i, task := range tasks {
-		eligible, status := progress.task(task)
+		eligible, status := values[i].task(task)
 		switch {
 		case claimed[i]:
 			status = "已发放"
@@ -167,7 +172,7 @@ func settleGrowthForUser(ctx context.Context, tx *transaction, c Config, j Job, 
 			status = "未开启"
 		case eligible:
 			reward := task.reward()
-			granted, e := grantActivityReward(ctx, tx, c, j, uid, fmt.Sprintf("qq-growth:%d:%s", uid, task.ID), "growth", "成长任务："+task.Name, reward, at)
+			granted, e := grantActivityReward(ctx, tx, c, j, uid, task.rewardKey(uid, at), "growth", "成长任务："+task.Name, reward, at)
 			if e != nil {
 				return "", 0, false, e
 			}
@@ -181,9 +186,9 @@ func settleGrowthForUser(ctx context.Context, tx *transaction, c Config, j Job, 
 				status = "待管理员发放"
 			}
 		}
-		text += fmt.Sprintf("\n\n**%d. %s**\n状态：%s\n奖励：%s", i+1, replyPlainLabel(task.Name), status, rewards[i].description())
+		text += fmt.Sprintf("\n\n**%d. %s**\n状态：%s\n奖励：%s", i+1, task.periodLabel()+replyPlainLabel(task.Name), status, rewards[i].description())
 	}
-	text += "\n\n达标自动发放，每项每账号限一次。"
+	text += "\n\n达标自动发放，日周任务按北京时间结算，每周期每账号限一次。"
 	if len(cfg.Growth.PeriodicTasks) > 0 {
 		periodic, n, changed, e := settlePeriodicGrowth(ctx, tx, c, j, uid, cfg.Growth.PeriodicTasks, progress, at)
 		if e != nil {

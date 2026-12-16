@@ -147,6 +147,60 @@ func (_u *APIKeyUpdate) ClearSubscriptionID() *APIKeyUpdate {
 	return _u
 }
 
+// SetFallbackGroupID sets the "fallback_group_id" field.
+func (_u *APIKeyUpdate) SetFallbackGroupID(v int64) *APIKeyUpdate {
+	_u.mutation.ResetFallbackGroupID()
+	_u.mutation.SetFallbackGroupID(v)
+	return _u
+}
+
+// SetNillableFallbackGroupID sets the "fallback_group_id" field if the given value is not nil.
+func (_u *APIKeyUpdate) SetNillableFallbackGroupID(v *int64) *APIKeyUpdate {
+	if v != nil {
+		_u.SetFallbackGroupID(*v)
+	}
+	return _u
+}
+
+// AddFallbackGroupID adds value to the "fallback_group_id" field.
+func (_u *APIKeyUpdate) AddFallbackGroupID(v int64) *APIKeyUpdate {
+	_u.mutation.AddFallbackGroupID(v)
+	return _u
+}
+
+// ClearFallbackGroupID clears the value of the "fallback_group_id" field.
+func (_u *APIKeyUpdate) ClearFallbackGroupID() *APIKeyUpdate {
+	_u.mutation.ClearFallbackGroupID()
+	return _u
+}
+
+// SetFallbackSubscriptionID sets the "fallback_subscription_id" field.
+func (_u *APIKeyUpdate) SetFallbackSubscriptionID(v int64) *APIKeyUpdate {
+	_u.mutation.ResetFallbackSubscriptionID()
+	_u.mutation.SetFallbackSubscriptionID(v)
+	return _u
+}
+
+// SetNillableFallbackSubscriptionID sets the "fallback_subscription_id" field if the given value is not nil.
+func (_u *APIKeyUpdate) SetNillableFallbackSubscriptionID(v *int64) *APIKeyUpdate {
+	if v != nil {
+		_u.SetFallbackSubscriptionID(*v)
+	}
+	return _u
+}
+
+// AddFallbackSubscriptionID adds value to the "fallback_subscription_id" field.
+func (_u *APIKeyUpdate) AddFallbackSubscriptionID(v int64) *APIKeyUpdate {
+	_u.mutation.AddFallbackSubscriptionID(v)
+	return _u
+}
+
+// ClearFallbackSubscriptionID clears the value of the "fallback_subscription_id" field.
+func (_u *APIKeyUpdate) ClearFallbackSubscriptionID() *APIKeyUpdate {
+	_u.mutation.ClearFallbackSubscriptionID()
+	return _u
+}
+
 // SetStatus sets the "status" field.
 func (_u *APIKeyUpdate) SetStatus(v string) *APIKeyUpdate {
 	_u.mutation.SetStatus(v)
@@ -629,6 +683,24 @@ func (_u *APIKeyUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.SubscriptionIDCleared() {
 		_spec.ClearField(apikey.FieldSubscriptionID, field.TypeInt64)
 	}
+	if value, ok := _u.mutation.FallbackGroupID(); ok {
+		_spec.SetField(apikey.FieldFallbackGroupID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedFallbackGroupID(); ok {
+		_spec.AddField(apikey.FieldFallbackGroupID, field.TypeInt64, value)
+	}
+	if _u.mutation.FallbackGroupIDCleared() {
+		_spec.ClearField(apikey.FieldFallbackGroupID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.FallbackSubscriptionID(); ok {
+		_spec.SetField(apikey.FieldFallbackSubscriptionID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedFallbackSubscriptionID(); ok {
+		_spec.AddField(apikey.FieldFallbackSubscriptionID, field.TypeInt64, value)
+	}
+	if _u.mutation.FallbackSubscriptionIDCleared() {
+		_spec.ClearField(apikey.FieldFallbackSubscriptionID, field.TypeInt64)
+	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(apikey.FieldStatus, field.TypeString, value)
 	}
@@ -967,6 +1039,60 @@ func (_u *APIKeyUpdateOne) AddSubscriptionID(v int64) *APIKeyUpdateOne {
 // ClearSubscriptionID clears the value of the "subscription_id" field.
 func (_u *APIKeyUpdateOne) ClearSubscriptionID() *APIKeyUpdateOne {
 	_u.mutation.ClearSubscriptionID()
+	return _u
+}
+
+// SetFallbackGroupID sets the "fallback_group_id" field.
+func (_u *APIKeyUpdateOne) SetFallbackGroupID(v int64) *APIKeyUpdateOne {
+	_u.mutation.ResetFallbackGroupID()
+	_u.mutation.SetFallbackGroupID(v)
+	return _u
+}
+
+// SetNillableFallbackGroupID sets the "fallback_group_id" field if the given value is not nil.
+func (_u *APIKeyUpdateOne) SetNillableFallbackGroupID(v *int64) *APIKeyUpdateOne {
+	if v != nil {
+		_u.SetFallbackGroupID(*v)
+	}
+	return _u
+}
+
+// AddFallbackGroupID adds value to the "fallback_group_id" field.
+func (_u *APIKeyUpdateOne) AddFallbackGroupID(v int64) *APIKeyUpdateOne {
+	_u.mutation.AddFallbackGroupID(v)
+	return _u
+}
+
+// ClearFallbackGroupID clears the value of the "fallback_group_id" field.
+func (_u *APIKeyUpdateOne) ClearFallbackGroupID() *APIKeyUpdateOne {
+	_u.mutation.ClearFallbackGroupID()
+	return _u
+}
+
+// SetFallbackSubscriptionID sets the "fallback_subscription_id" field.
+func (_u *APIKeyUpdateOne) SetFallbackSubscriptionID(v int64) *APIKeyUpdateOne {
+	_u.mutation.ResetFallbackSubscriptionID()
+	_u.mutation.SetFallbackSubscriptionID(v)
+	return _u
+}
+
+// SetNillableFallbackSubscriptionID sets the "fallback_subscription_id" field if the given value is not nil.
+func (_u *APIKeyUpdateOne) SetNillableFallbackSubscriptionID(v *int64) *APIKeyUpdateOne {
+	if v != nil {
+		_u.SetFallbackSubscriptionID(*v)
+	}
+	return _u
+}
+
+// AddFallbackSubscriptionID adds value to the "fallback_subscription_id" field.
+func (_u *APIKeyUpdateOne) AddFallbackSubscriptionID(v int64) *APIKeyUpdateOne {
+	_u.mutation.AddFallbackSubscriptionID(v)
+	return _u
+}
+
+// ClearFallbackSubscriptionID clears the value of the "fallback_subscription_id" field.
+func (_u *APIKeyUpdateOne) ClearFallbackSubscriptionID() *APIKeyUpdateOne {
+	_u.mutation.ClearFallbackSubscriptionID()
 	return _u
 }
 
@@ -1481,6 +1607,24 @@ func (_u *APIKeyUpdateOne) sqlSave(ctx context.Context) (_node *APIKey, err erro
 	}
 	if _u.mutation.SubscriptionIDCleared() {
 		_spec.ClearField(apikey.FieldSubscriptionID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.FallbackGroupID(); ok {
+		_spec.SetField(apikey.FieldFallbackGroupID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedFallbackGroupID(); ok {
+		_spec.AddField(apikey.FieldFallbackGroupID, field.TypeInt64, value)
+	}
+	if _u.mutation.FallbackGroupIDCleared() {
+		_spec.ClearField(apikey.FieldFallbackGroupID, field.TypeInt64)
+	}
+	if value, ok := _u.mutation.FallbackSubscriptionID(); ok {
+		_spec.SetField(apikey.FieldFallbackSubscriptionID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedFallbackSubscriptionID(); ok {
+		_spec.AddField(apikey.FieldFallbackSubscriptionID, field.TypeInt64, value)
+	}
+	if _u.mutation.FallbackSubscriptionIDCleared() {
+		_spec.ClearField(apikey.FieldFallbackSubscriptionID, field.TypeInt64)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(apikey.FieldStatus, field.TypeString, value)

@@ -374,7 +374,24 @@ export async function getMyErrorDetail(id: number): Promise<UserErrorRequestDeta
   return data
 }
 
+export interface BillingKey {
+  id: number
+  name: string
+  status: string
+  deleted_at: string | null
+}
+
 export const usageAPI = {
+  async billingKeys(page: number, pageSize: number) {
+    const { data } = await apiClient.get<PaginatedResponse<BillingKey>>('/usage/keys', {
+      params: { page, page_size: pageSize }
+    })
+    return data
+  },
+  async exportBilling(params: UsageQueryParams) {
+    const { data } = await apiClient.get<Blob>('/usage/export', { params, responseType: 'blob' })
+    return data
+  },
   list,
   query,
   getStats,

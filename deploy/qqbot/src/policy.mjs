@@ -35,7 +35,7 @@ export function isPersonalQuery(event) {
   // 私聊只接受明确的收图确认前缀，后面的请求仍须完整匹配。
   const query = text.replace(/^(?:图片?|我)?(?:已经|刚刚?)?(?:收到(?:了图片?|图片?了?|了)?|到我手上了)[，,。！!\s]+/u, '')
     .replace(/(^|我|本人)(?:现在|目前|当前)的?\s*/gu, '$1');
-  return personalQuerySubjects.some(pattern => pattern.test(query)) || /^\/(?:余额|我的余额|今日用量|用量|抽奖次数)$/u.test(query);
+  return query === '使用记录' || personalQuerySubjects.some(pattern => pattern.test(query)) || /^\/(?:余额|我的余额|今日用量|用量|使用记录|抽奖次数)$/u.test(query);
 }
 
 // 仅匹配完整追问；“再画一张”等新请求仍由正常的创作流程处理。

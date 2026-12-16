@@ -253,6 +253,7 @@ func ProvideOpenAITokenProvider(
 ) *OpenAITokenProvider {
 	p := NewOpenAITokenProvider(accountRepo, tokenCache, openaiOAuthService)
 	executor := NewOpenAITokenRefresher(openaiOAuthService, accountRepo)
+	openaiOAuthService.siwcRefreshAPI = refreshAPI
 	p.SetRefreshAPI(refreshAPI, executor)
 	p.SetRefreshPolicy(OpenAIProviderRefreshPolicy())
 	return p
@@ -767,8 +768,10 @@ func ProvideScheduledTestRunnerService(
 	accountTestSvc *AccountTestService,
 	rateLimitSvc *RateLimitService,
 	cfg *config.Config,
+	checks *GroupCheckService,
 ) *ScheduledTestRunnerService {
 	svc := NewScheduledTestRunnerService(planRepo, scheduledSvc, accountTestSvc, rateLimitSvc, cfg)
+	svc.checks = checks
 	svc.Start()
 	return svc
 }
@@ -1077,6 +1080,7 @@ var ProviderSet = wire.NewSet(
 	ProvideIdempotencyCoordinator,
 	ProvideSystemOperationLockService,
 	ProvideIdempotencyCleanupService,
+	NewGroupCheckService,
 	ProvideScheduledTestService,
 	ProvideScheduledTestRunnerService,
 	NewGroupCapacityService,
@@ -1196,8 +1200,11 @@ func ProvideRedeemService(repo RedeemCodeRepository, users UserRepository, subsc
 	return NewRedeemService(repo, users, subscriptions, cache, billing, client, invalidator)
 }
 
-func ProvideModelQualityService(repo ModelQualityRepository, keys APIKeyRepository, groups GroupRepository, channels *ChannelService, apiKeys *APIKeyService, monitors *ChannelMonitorService, cfg *config.Config) *ModelQualityService {
+func ProvideModelQualityService(repo ModelQualityRepository, keys APIKeyRepository, groups GroupRepository, channels *ChannelService, apiKeys *APIKeyService, monitors *ChannelMonitorService, cfg *config.Config, budget GroupCheckRepository, billing *BillingService) *ModelQualityService {
 	svc := NewModelQualityService(repo, keys, groups, channels, apiKeys, monitors, cfg)
+	svc.budget = budget
+	svc.billing = billing
+	svc.renderer = NewScheduledTestReviewRenderer()
 	svc.Start()
 	return svc
 }

@@ -43,6 +43,7 @@
             <div class="checkin-feedback" aria-live="polite">
               <p v-if="claimError" class="checkin-error" role="alert">{{ claimError }}</p>
               <p v-else-if="data.checked_in" class="checkin-success">{{ t(data.today_source === 'qq' ? 'checkin.viaQQ' : 'checkin.viaWebsite') }}<span v-if="data.today_amount > 0"> · {{ t('checkin.credited') }}</span><span v-else> · {{ t('checkin.zeroReward') }}</span></p>
+              <p v-else-if="!data.eligible && data.eligibility_rule" class="checkin-ineligible">{{ data.eligibility_rule }}</p>
               <p v-else-if="!data.eligible" class="checkin-ineligible">{{ t('checkin.ineligible') }}<RouterLink to="/purchase">{{ t('checkin.recharge') }} →</RouterLink></p>
               <p v-else>{{ t('checkin.shared') }}</p>
             </div>
@@ -67,7 +68,11 @@
           <summary>{{ t('checkin.rules') }}</summary>
           <div class="rules-content"><p>{{ t('checkin.ruleDaily') }}</p><p>{{ t('checkin.ruleReset') }}</p><p>{{ t('checkin.ruleAmount') }}</p><p v-if="data.streak_reward">{{ t('checkin.ruleBonus') }}</p></div>
         </details>
-        <section v-if="data.min_recharge_total > 0 || data.min_recharge_30d > 0" class="checkin-eligibility">
+        <p v-if="data.counting_rule" class="checkin-eligibility">{{ data.counting_rule }}</p>
+        <section v-if="data.eligibility_rule" class="checkin-eligibility">
+          <h2>{{ t('qqbot.eligibility.title') }}</h2><p>{{ data.eligibility_rule }}</p>
+        </section>
+        <section v-else-if="data.min_recharge_total > 0 || data.min_recharge_30d > 0" class="checkin-eligibility">
           <h2>{{ t('checkin.eligibility') }}</h2><span v-if="data.min_recharge_total > 0 && data.min_recharge_30d > 0">{{ t('checkin.either') }}</span>
           <p v-if="data.min_recharge_total > 0">{{ t('checkin.lifetime', { amount: amount(data.min_recharge_total) }) }}</p>
           <p v-if="data.min_recharge_30d > 0">{{ t('checkin.recent', { days: data.recharge_window_days, amount: amount(data.min_recharge_30d) }) }}</p>

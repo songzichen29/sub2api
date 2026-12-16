@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,7 +12,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 30 // v30: 认证快照携带独立订阅绑定。
+const apiKeyAuthSnapshotVersion = 31 // v31: 备用订阅和 Ultra Fast 独立定价。
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -192,8 +190,7 @@ func (s *APIKeyService) StopAuthCacheInvalidationSubscriber() {
 }
 
 func (s *APIKeyService) authCacheKey(key string) string {
-	sum := sha256.Sum256([]byte(key))
-	return hex.EncodeToString(sum[:])
+	return APIKeyCacheDigest(key)
 }
 
 func (s *APIKeyService) getAuthCacheEntry(ctx context.Context, cacheKey string) (*APIKeyAuthCacheEntry, bool) {
@@ -336,21 +333,23 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 		return nil
 	}
 	snapshot := &APIKeyAuthSnapshot{
-		Version:        apiKeyAuthSnapshotVersion,
-		APIKeyID:       apiKey.ID,
-		UserID:         apiKey.UserID,
-		GroupID:        apiKey.GroupID,
-		SubscriptionID: apiKey.SubscriptionID,
-		Name:           apiKey.Name,
-		Status:         apiKey.Status,
-		IPWhitelist:    apiKey.IPWhitelist,
-		IPBlacklist:    apiKey.IPBlacklist,
-		Quota:          apiKey.Quota,
-		QuotaUsed:      apiKey.QuotaUsed,
-		ExpiresAt:      apiKey.ExpiresAt,
-		RateLimit5h:    apiKey.RateLimit5h,
-		RateLimit1d:    apiKey.RateLimit1d,
-		RateLimit7d:    apiKey.RateLimit7d,
+		Version:                apiKeyAuthSnapshotVersion,
+		APIKeyID:               apiKey.ID,
+		UserID:                 apiKey.UserID,
+		GroupID:                apiKey.GroupID,
+		SubscriptionID:         apiKey.SubscriptionID,
+		FallbackGroupID:        apiKey.FallbackGroupID,
+		FallbackSubscriptionID: apiKey.FallbackSubscriptionID,
+		Name:                   apiKey.Name,
+		Status:                 apiKey.Status,
+		IPWhitelist:            apiKey.IPWhitelist,
+		IPBlacklist:            apiKey.IPBlacklist,
+		Quota:                  apiKey.Quota,
+		QuotaUsed:              apiKey.QuotaUsed,
+		ExpiresAt:              apiKey.ExpiresAt,
+		RateLimit5h:            apiKey.RateLimit5h,
+		RateLimit1d:            apiKey.RateLimit1d,
+		RateLimit7d:            apiKey.RateLimit7d,
 		User: APIKeyAuthUserSnapshot{
 			ID:                         apiKey.User.ID,
 			Status:                     apiKey.User.Status,
@@ -427,6 +426,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			ForceOpenAIFast:                 apiKey.Group.ForceOpenAIFast,
 			ForceOpenAIUltrafast:            apiKey.Group.ForceOpenAIUltrafast,
 			FreeOpenAIFast:                  apiKey.Group.FreeOpenAIFast,
+			FreeOpenAIUltrafast:             apiKey.Group.FreeOpenAIUltrafast,
 			DefaultMappedModel:              apiKey.Group.DefaultMappedModel,
 			MessagesDispatchModelConfig:     apiKey.Group.MessagesDispatchModelConfig,
 			ModelAllowlist:                  apiKey.Group.ModelAllowlist,
@@ -453,21 +453,23 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 		return nil
 	}
 	apiKey := &APIKey{
-		ID:             snapshot.APIKeyID,
-		UserID:         snapshot.UserID,
-		GroupID:        snapshot.GroupID,
-		SubscriptionID: snapshot.SubscriptionID,
-		Key:            key,
-		Name:           snapshot.Name,
-		Status:         snapshot.Status,
-		IPWhitelist:    snapshot.IPWhitelist,
-		IPBlacklist:    snapshot.IPBlacklist,
-		Quota:          snapshot.Quota,
-		QuotaUsed:      snapshot.QuotaUsed,
-		ExpiresAt:      snapshot.ExpiresAt,
-		RateLimit5h:    snapshot.RateLimit5h,
-		RateLimit1d:    snapshot.RateLimit1d,
-		RateLimit7d:    snapshot.RateLimit7d,
+		ID:                     snapshot.APIKeyID,
+		UserID:                 snapshot.UserID,
+		GroupID:                snapshot.GroupID,
+		SubscriptionID:         snapshot.SubscriptionID,
+		FallbackGroupID:        snapshot.FallbackGroupID,
+		FallbackSubscriptionID: snapshot.FallbackSubscriptionID,
+		Key:                    key,
+		Name:                   snapshot.Name,
+		Status:                 snapshot.Status,
+		IPWhitelist:            snapshot.IPWhitelist,
+		IPBlacklist:            snapshot.IPBlacklist,
+		Quota:                  snapshot.Quota,
+		QuotaUsed:              snapshot.QuotaUsed,
+		ExpiresAt:              snapshot.ExpiresAt,
+		RateLimit5h:            snapshot.RateLimit5h,
+		RateLimit1d:            snapshot.RateLimit1d,
+		RateLimit7d:            snapshot.RateLimit7d,
 		User: &User{
 			ID:                          snapshot.User.ID,
 			Status:                      snapshot.User.Status,
@@ -537,6 +539,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			ForceOpenAIFast:                 snapshot.Group.ForceOpenAIFast,
 			ForceOpenAIUltrafast:            snapshot.Group.ForceOpenAIUltrafast,
 			FreeOpenAIFast:                  snapshot.Group.FreeOpenAIFast,
+			FreeOpenAIUltrafast:             snapshot.Group.FreeOpenAIUltrafast,
 			DefaultMappedModel:              snapshot.Group.DefaultMappedModel,
 			MessagesDispatchModelConfig:     snapshot.Group.MessagesDispatchModelConfig,
 			ModelAllowlist:                  snapshot.Group.ModelAllowlist,

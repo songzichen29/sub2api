@@ -95,7 +95,7 @@ func (s *Service) todayRankings(ctx context.Context, c Config, now time.Time) (s
 	if err != nil {
 		return "", err
 	}
-	if !cfg.Enabled {
+	if !cfg.Enabled || cfg.SettlementStart == "" {
 		return "今日排行榜暂未开启。", nil
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -166,12 +166,16 @@ func (s *Service) settleDueRankings(ctx context.Context, now time.Time) error {
 	if !c.Enabled || c.AppID == "" {
 		return nil
 	}
+	cfg, err := loadRankingConfig(ctx, s.db, c.AppID)
+	if err != nil || cfg.SettlementStart == "" {
+		return err
+	}
 	// Allow ten minutes for asynchronous usage records to finish arriving.
 	cutoff := beijingDayStart(now.Add(-10*time.Minute)).AddDate(0, 0, -1)
 	rows, err := s.db.QueryContext(ctx, `SELECT d::date::text FROM generate_series(
- (SELECT MIN(effective_day)::timestamp FROM qqc_ranking_config_versions WHERE app_id=$1),$2::date::timestamp,INTERVAL '1 day') d
+ $3::date::timestamp,$2::date::timestamp,INTERVAL '1 day') d
  WHERE NOT EXISTS(SELECT 1 FROM qqc_ranking_settlements s WHERE s.app_id=$1 AND s.ranking_day=d::date)
- ORDER BY d LIMIT 7`, c.AppID, cutoff.Format("2006-01-02"))
+ ORDER BY d LIMIT 7`, c.AppID, cutoff.Format("2006-01-02"), cfg.SettlementStart)
 	if err != nil {
 		return err
 	}
@@ -194,7 +198,8 @@ func (s *Service) settleDueRankings(ctx context.Context, now time.Time) error {
 			return err
 		}
 	}
-	return s.settlePendingRankingRewards(ctx, c, now)
+	// 旧版手工领取记录不属于模板奖励。新奖励与榜单在同一事务直接发放。
+	return nil
 }
 
 func (s *Service) settleRankingDay(ctx context.Context, appID, date string, now time.Time) error {
@@ -243,7 +248,7 @@ func (s *Service) settleRankingDay(ctx context.Context, appID, date string, now 
 	if err != nil || count == 0 {
 		return err
 	}
-	if !cfg.RewardsEnabled {
+	if cfg.SettlementStart == "" || date < cfg.SettlementStart || !cfg.RewardsEnabled {
 		return tx.Commit()
 	}
 	entries, err := dailyRankingEntries(ctx, tx, start, start.AddDate(0, 0, 1))
@@ -305,6 +310,9 @@ func (s *Service) settleRankingDay(ctx context.Context, appID, date string, now 
 			return grantErr
 		}
 		if granted {
+			if err = issueRewardCoupon(ctx, tx, uid, "ranking", key, now); err != nil {
+				return err
+			}
 			if err = enqueueRankingRewardNotification(ctx, tx, c, job, key, date, entry.Kind, entry.Rank, reward); err != nil {
 				return err
 			}

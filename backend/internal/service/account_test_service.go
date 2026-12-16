@@ -931,6 +931,9 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	// /responses wire and does NOT apply the legacy compact-only mapping
 	// (post-#5641 semantics: compact_model_mapping is /responses/compact-only).
 	testModelID = account.GetMappedModel(testModelID)
+	if account.IsOpenAISIWC() && (mode == AccountTestModeCompact || isOpenAIImageModel(testModelID)) {
+		return s.sendErrorAndEnd(c, "SIWC requires a Responses text-model test")
+	}
 	if mode == AccountTestModeCompact {
 		return s.testOpenAICompactConnection(c, account, testModelID)
 	}
@@ -973,6 +976,9 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 
 		// OAuth uses ChatGPT internal API
 		apiURL = chatgptCodexAPIURL
+		if account.IsOpenAISIWC() {
+			apiURL = openaiPlatformAPIURL
+		}
 	} else if credentialAccount.Type == "apikey" {
 		// API Key - use Platform API
 		authToken = credentialAccount.GetOpenAIProtocolAPIKey()
@@ -1006,10 +1012,13 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	// Create OpenAI Responses API payload. OAuth accounts use ChatGPT Codex
 	// upstream and must apply the same model normalization as real forwarding.
 	upstreamTestModelID := testModelID
-	if isOAuth {
+	if isOAuth && !account.IsOpenAISIWC() {
 		upstreamTestModelID = normalizeOpenAIModelForUpstream(credentialAccount, testModelID)
 	}
 	payload := createOpenAITestPayload(upstreamTestModelID, isOAuth, prompt)
+	if account.IsOpenAISIWC() {
+		delete(payload, "max_output_tokens")
+	}
 	payloadBytes, _ := json.Marshal(payload)
 
 	// Send test_start event once. A task-invalid Agent Identity response may
@@ -1018,6 +1027,9 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 		s.sendEvent(c, TestEvent{Type: "test_start", Model: testModelID})
 	}
 
+	if account.IsOpenAISIWC() {
+		ctx = WithHTTPUpstreamRedirectsDisabled(ctx)
+	}
 	req, err := http.NewRequestWithContext(ctx, "POST", apiURL, bytes.NewReader(payloadBytes))
 	if err != nil {
 		return s.sendErrorAndEnd(c, "Failed to create request")
@@ -1044,7 +1056,9 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	}
 
 	// Set OAuth-specific headers for ChatGPT internal API
-	if isOAuth {
+	if account.IsOpenAISIWC() {
+		req.Header.Set("Accept", "text/event-stream")
+	} else if isOAuth {
 		req.Host = "chatgpt.com"
 		req.Header.Set("accept", "text/event-stream")
 		req.Header.Set("OpenAI-Beta", "responses=experimental")
@@ -1062,7 +1076,9 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	}
 
 	// 账号级请求头覆写：测试请求与真实转发保持一致的最终头
-	credentialAccount.ApplyHeaderOverrides(req.Context(), req.Header)
+	if !account.IsOpenAISIWC() {
+		credentialAccount.ApplyHeaderOverrides(req.Context(), req.Header)
+	}
 
 	// Get proxy URL
 	proxyURL := ""
@@ -1077,7 +1093,7 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	markAccountTestConnected(c)
 	defer func() { _ = resp.Body.Close() }()
 
-	if isOAuth && s.accountRepo != nil {
+	if isOAuth && !account.IsOpenAISIWC() && s.accountRepo != nil {
 		if updates, err := extractOpenAICodexProbeUpdates(resp); err == nil && len(updates) > 0 {
 			_ = s.accountRepo.UpdateExtra(ctx, account.ID, updates)
 			mergeAccountExtra(account, updates)
@@ -1096,7 +1112,11 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 			return s.testOpenAIAccountConnection(c, account, modelID, prompt, mode)
 		}
 		if resp.StatusCode == http.StatusTooManyRequests {
-			s.reconcileOpenAI429State(ctx, account, resp.Header, body)
+			if account.IsOpenAISIWC() {
+				recordSIWCRateLimit(ctx, s.accountRepo, account, resp.Header)
+			} else {
+				s.reconcileOpenAI429State(ctx, account, resp.Header, body)
+			}
 		}
 		// 401 Unauthorized: 标记账号为永久错误
 		if resp.StatusCode == http.StatusUnauthorized && s.accountRepo != nil {
@@ -2855,6 +2875,7 @@ func (s *AccountTestService) processGeminiStream(c *gin.Context, body io.Reader)
 		}
 
 		var data map[string]any
+		observeCheckUsage(c, jsonStr)
 		if err := json.Unmarshal([]byte(jsonStr), &data); err != nil {
 			continue
 		}
@@ -2990,6 +3011,7 @@ func (s *AccountTestService) processClaudeStream(c *gin.Context, body io.Reader)
 		}
 
 		var data map[string]any
+		observeCheckUsage(c, jsonStr)
 		if err := json.Unmarshal([]byte(jsonStr), &data); err != nil {
 			continue
 		}
@@ -3055,6 +3077,7 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 		}
 
 		var data map[string]any
+		observeCheckUsage(c, jsonStr)
 		if err := json.Unmarshal([]byte(jsonStr), &data); err != nil {
 			return s.sendErrorAndEnd(c, "Invalid Chat Completions response from /v1/chat/completions: expected JSON data")
 		}
@@ -3127,6 +3150,7 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader)
 		}
 
 		var data map[string]any
+		observeCheckUsage(c, jsonStr)
 		if err := json.Unmarshal([]byte(jsonStr), &data); err != nil {
 			continue
 		}
@@ -3453,13 +3477,17 @@ func (s *AccountTestService) sendErrorAndEnd(c *gin.Context, errorMsg string) er
 // RunTestBackground executes an account test in-memory (no real HTTP client),
 // capturing SSE output via httptest.NewRecorder, then parses the result.
 func (s *AccountTestService) RunTestBackground(ctx context.Context, accountID int64, modelID string) (*ScheduledTestResult, error) {
+	return s.runAccountCheck(ctx, accountID, modelID, "")
+}
+
+func (s *AccountTestService) runAccountCheck(ctx context.Context, accountID int64, modelID, prompt string) (*ScheduledTestResult, error) {
 	startedAt := time.Now()
 
 	w := httptest.NewRecorder()
 	ginCtx, _ := gin.CreateTestContext(w)
 	ginCtx.Request = (&http.Request{}).WithContext(ctx)
 
-	testErr := s.TestAccountConnection(ginCtx, accountID, modelID, "", AccountTestModeDefault)
+	testErr := s.TestAccountConnection(ginCtx, accountID, modelID, prompt, AccountTestModeDefault)
 
 	finishedAt := time.Now()
 	body := w.Body.String()
@@ -3507,4 +3535,19 @@ func parseTestSSEOutput(body string) (responseText, errMsg string) {
 	}
 	responseText = strings.Join(texts, "")
 	return
+}
+
+func observeCheckUsage(c *gin.Context, jsonStr string) {
+	if c.Request == nil {
+		return
+	}
+	if meter, ok := c.Request.Context().Value(checkMeterKey{}).(*checkMeter); ok {
+		event := gjson.Parse(jsonStr)
+		for _, prefix := range []string{"usage.", "response.usage.", "message.usage."} {
+			meter.input = max(meter.input, event.Get(prefix+"input_tokens").Int(), event.Get(prefix+"prompt_tokens").Int())
+			meter.output = max(meter.output, event.Get(prefix+"output_tokens").Int(), event.Get(prefix+"completion_tokens").Int())
+			meter.total = max(meter.total, event.Get(prefix+"total_tokens").Int())
+		}
+		meter.total = max(meter.total, event.Get("usageMetadata.totalTokenCount").Int())
+	}
 }

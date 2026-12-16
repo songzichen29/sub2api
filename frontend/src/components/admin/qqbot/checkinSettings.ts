@@ -1,10 +1,13 @@
 import { qqbotAPI, type QQCheckinConfig } from '@/api/qqcommunity'
+import { copyCheckinEligibility, normalizeCheckinEligibility } from './checkinEligibility'
 import { normalizeGrowthReward } from './growthReward'
 
 export async function loadCheckinConfig(): Promise<QQCheckinConfig> {
   const config = await qqbotAPI.checkinConfig()
   return {
     ...config,
+    eligibility: normalizeCheckinEligibility(config),
+    counting_eligibility: copyCheckinEligibility(config.counting_eligibility),
     recharge_window_days: config.recharge_window_days || 30,
     streak_days: config.streak_days || 7,
     streak_chances: config.streak_chances ?? 0,
@@ -38,6 +41,8 @@ function saveConfigPatch(version: string | undefined, section: string, patch: Pa
 export function saveCheckinSettings(config: QQCheckinConfig): Promise<QQCheckinConfig> {
   return saveConfigPatch(config._sections?.checkin || config._version, 'checkin', {
     enabled: config.enabled,
+    eligibility: normalizeCheckinEligibility(config),
+    counting_eligibility: copyCheckinEligibility(config.counting_eligibility),
     min_amount: config.min_amount,
     max_amount: config.max_amount,
     min_recharge_total: config.min_recharge_total,

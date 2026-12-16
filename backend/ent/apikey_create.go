@@ -113,6 +113,34 @@ func (_c *APIKeyCreate) SetNillableSubscriptionID(v *int64) *APIKeyCreate {
 	return _c
 }
 
+// SetFallbackGroupID sets the "fallback_group_id" field.
+func (_c *APIKeyCreate) SetFallbackGroupID(v int64) *APIKeyCreate {
+	_c.mutation.SetFallbackGroupID(v)
+	return _c
+}
+
+// SetNillableFallbackGroupID sets the "fallback_group_id" field if the given value is not nil.
+func (_c *APIKeyCreate) SetNillableFallbackGroupID(v *int64) *APIKeyCreate {
+	if v != nil {
+		_c.SetFallbackGroupID(*v)
+	}
+	return _c
+}
+
+// SetFallbackSubscriptionID sets the "fallback_subscription_id" field.
+func (_c *APIKeyCreate) SetFallbackSubscriptionID(v int64) *APIKeyCreate {
+	_c.mutation.SetFallbackSubscriptionID(v)
+	return _c
+}
+
+// SetNillableFallbackSubscriptionID sets the "fallback_subscription_id" field if the given value is not nil.
+func (_c *APIKeyCreate) SetNillableFallbackSubscriptionID(v *int64) *APIKeyCreate {
+	if v != nil {
+		_c.SetFallbackSubscriptionID(*v)
+	}
+	return _c
+}
+
 // SetStatus sets the "status" field.
 func (_c *APIKeyCreate) SetStatus(v string) *APIKeyCreate {
 	_c.mutation.SetStatus(v)
@@ -549,6 +577,14 @@ func (_c *APIKeyCreate) createSpec() (*APIKey, *sqlgraph.CreateSpec) {
 		_spec.SetField(apikey.FieldSubscriptionID, field.TypeInt64, value)
 		_node.SubscriptionID = &value
 	}
+	if value, ok := _c.mutation.FallbackGroupID(); ok {
+		_spec.SetField(apikey.FieldFallbackGroupID, field.TypeInt64, value)
+		_node.FallbackGroupID = &value
+	}
+	if value, ok := _c.mutation.FallbackSubscriptionID(); ok {
+		_spec.SetField(apikey.FieldFallbackSubscriptionID, field.TypeInt64, value)
+		_node.FallbackSubscriptionID = &value
+	}
 	if value, ok := _c.mutation.Status(); ok {
 		_spec.SetField(apikey.FieldStatus, field.TypeString, value)
 		_node.Status = value
@@ -820,6 +856,54 @@ func (u *APIKeyUpsert) AddSubscriptionID(v int64) *APIKeyUpsert {
 // ClearSubscriptionID clears the value of the "subscription_id" field.
 func (u *APIKeyUpsert) ClearSubscriptionID() *APIKeyUpsert {
 	u.SetNull(apikey.FieldSubscriptionID)
+	return u
+}
+
+// SetFallbackGroupID sets the "fallback_group_id" field.
+func (u *APIKeyUpsert) SetFallbackGroupID(v int64) *APIKeyUpsert {
+	u.Set(apikey.FieldFallbackGroupID, v)
+	return u
+}
+
+// UpdateFallbackGroupID sets the "fallback_group_id" field to the value that was provided on create.
+func (u *APIKeyUpsert) UpdateFallbackGroupID() *APIKeyUpsert {
+	u.SetExcluded(apikey.FieldFallbackGroupID)
+	return u
+}
+
+// AddFallbackGroupID adds v to the "fallback_group_id" field.
+func (u *APIKeyUpsert) AddFallbackGroupID(v int64) *APIKeyUpsert {
+	u.Add(apikey.FieldFallbackGroupID, v)
+	return u
+}
+
+// ClearFallbackGroupID clears the value of the "fallback_group_id" field.
+func (u *APIKeyUpsert) ClearFallbackGroupID() *APIKeyUpsert {
+	u.SetNull(apikey.FieldFallbackGroupID)
+	return u
+}
+
+// SetFallbackSubscriptionID sets the "fallback_subscription_id" field.
+func (u *APIKeyUpsert) SetFallbackSubscriptionID(v int64) *APIKeyUpsert {
+	u.Set(apikey.FieldFallbackSubscriptionID, v)
+	return u
+}
+
+// UpdateFallbackSubscriptionID sets the "fallback_subscription_id" field to the value that was provided on create.
+func (u *APIKeyUpsert) UpdateFallbackSubscriptionID() *APIKeyUpsert {
+	u.SetExcluded(apikey.FieldFallbackSubscriptionID)
+	return u
+}
+
+// AddFallbackSubscriptionID adds v to the "fallback_subscription_id" field.
+func (u *APIKeyUpsert) AddFallbackSubscriptionID(v int64) *APIKeyUpsert {
+	u.Add(apikey.FieldFallbackSubscriptionID, v)
+	return u
+}
+
+// ClearFallbackSubscriptionID clears the value of the "fallback_subscription_id" field.
+func (u *APIKeyUpsert) ClearFallbackSubscriptionID() *APIKeyUpsert {
+	u.SetNull(apikey.FieldFallbackSubscriptionID)
 	return u
 }
 
@@ -1273,6 +1357,62 @@ func (u *APIKeyUpsertOne) UpdateSubscriptionID() *APIKeyUpsertOne {
 func (u *APIKeyUpsertOne) ClearSubscriptionID() *APIKeyUpsertOne {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.ClearSubscriptionID()
+	})
+}
+
+// SetFallbackGroupID sets the "fallback_group_id" field.
+func (u *APIKeyUpsertOne) SetFallbackGroupID(v int64) *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetFallbackGroupID(v)
+	})
+}
+
+// AddFallbackGroupID adds v to the "fallback_group_id" field.
+func (u *APIKeyUpsertOne) AddFallbackGroupID(v int64) *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.AddFallbackGroupID(v)
+	})
+}
+
+// UpdateFallbackGroupID sets the "fallback_group_id" field to the value that was provided on create.
+func (u *APIKeyUpsertOne) UpdateFallbackGroupID() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateFallbackGroupID()
+	})
+}
+
+// ClearFallbackGroupID clears the value of the "fallback_group_id" field.
+func (u *APIKeyUpsertOne) ClearFallbackGroupID() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.ClearFallbackGroupID()
+	})
+}
+
+// SetFallbackSubscriptionID sets the "fallback_subscription_id" field.
+func (u *APIKeyUpsertOne) SetFallbackSubscriptionID(v int64) *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetFallbackSubscriptionID(v)
+	})
+}
+
+// AddFallbackSubscriptionID adds v to the "fallback_subscription_id" field.
+func (u *APIKeyUpsertOne) AddFallbackSubscriptionID(v int64) *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.AddFallbackSubscriptionID(v)
+	})
+}
+
+// UpdateFallbackSubscriptionID sets the "fallback_subscription_id" field to the value that was provided on create.
+func (u *APIKeyUpsertOne) UpdateFallbackSubscriptionID() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateFallbackSubscriptionID()
+	})
+}
+
+// ClearFallbackSubscriptionID clears the value of the "fallback_subscription_id" field.
+func (u *APIKeyUpsertOne) ClearFallbackSubscriptionID() *APIKeyUpsertOne {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.ClearFallbackSubscriptionID()
 	})
 }
 
@@ -1939,6 +2079,62 @@ func (u *APIKeyUpsertBulk) UpdateSubscriptionID() *APIKeyUpsertBulk {
 func (u *APIKeyUpsertBulk) ClearSubscriptionID() *APIKeyUpsertBulk {
 	return u.Update(func(s *APIKeyUpsert) {
 		s.ClearSubscriptionID()
+	})
+}
+
+// SetFallbackGroupID sets the "fallback_group_id" field.
+func (u *APIKeyUpsertBulk) SetFallbackGroupID(v int64) *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetFallbackGroupID(v)
+	})
+}
+
+// AddFallbackGroupID adds v to the "fallback_group_id" field.
+func (u *APIKeyUpsertBulk) AddFallbackGroupID(v int64) *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.AddFallbackGroupID(v)
+	})
+}
+
+// UpdateFallbackGroupID sets the "fallback_group_id" field to the value that was provided on create.
+func (u *APIKeyUpsertBulk) UpdateFallbackGroupID() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateFallbackGroupID()
+	})
+}
+
+// ClearFallbackGroupID clears the value of the "fallback_group_id" field.
+func (u *APIKeyUpsertBulk) ClearFallbackGroupID() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.ClearFallbackGroupID()
+	})
+}
+
+// SetFallbackSubscriptionID sets the "fallback_subscription_id" field.
+func (u *APIKeyUpsertBulk) SetFallbackSubscriptionID(v int64) *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.SetFallbackSubscriptionID(v)
+	})
+}
+
+// AddFallbackSubscriptionID adds v to the "fallback_subscription_id" field.
+func (u *APIKeyUpsertBulk) AddFallbackSubscriptionID(v int64) *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.AddFallbackSubscriptionID(v)
+	})
+}
+
+// UpdateFallbackSubscriptionID sets the "fallback_subscription_id" field to the value that was provided on create.
+func (u *APIKeyUpsertBulk) UpdateFallbackSubscriptionID() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.UpdateFallbackSubscriptionID()
+	})
+}
+
+// ClearFallbackSubscriptionID clears the value of the "fallback_subscription_id" field.
+func (u *APIKeyUpsertBulk) ClearFallbackSubscriptionID() *APIKeyUpsertBulk {
+	return u.Update(func(s *APIKeyUpsert) {
+		s.ClearFallbackSubscriptionID()
 	})
 }
 

@@ -177,6 +177,22 @@
     </div>
   </aside>
 
+  <nav v-if="!mobileOpen" class="fixed inset-x-0 bottom-0 z-30 flex border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)] dark:border-dark-700 dark:bg-dark-900 lg:hidden">
+    <router-link
+      v-for="item in mobileShortcuts"
+      :key="item.path"
+      :to="item.path"
+      class="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 text-xs"
+      :class="isActive(item.path) ? 'text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-dark-300'"
+    >
+      <component :is="item.icon" class="h-5 w-5" />
+      <span class="max-w-full truncate">{{ item.label }}</span>
+    </router-link>
+    <button type="button" class="flex min-h-16 flex-1 flex-col items-center justify-center gap-1 text-xs text-gray-600 dark:text-dark-300" @click="appStore.toggleMobileSidebar()">
+      <Icon name="menu" size="md" />{{ t('common.more') }}
+    </button>
+  </nav>
+
   <!-- Mobile Overlay -->
   <transition name="fade">
     <div
@@ -246,8 +262,8 @@ const onboardingStore = useOnboardingStore()
 const adminSettingsStore = useAdminSettingsStore()
 const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 
-const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
 const mobileOpen = computed(() => appStore.mobileOpen)
+const sidebarCollapsed = computed(() => !mobileOpen.value && appStore.sidebarCollapsed)
 const isAdmin = computed(() => authStore.isAdmin)
 const sidebarNavRef = ref<HTMLElement | null>(null)
 const isDark = ref(document.documentElement.classList.contains('dark'))
@@ -748,6 +764,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     }) ? [{ path: '/docs', label: t('nav.integrationDocs'), icon: DocsIcon }] : []),
     { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
     { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: true },
+    { path: '/request-errors', label: t('usage.tabs.errors'), icon: SignalIcon, hideInSimpleMode: true, featureFlag: () => appStore.cachedPublicSettings?.allow_user_view_error_requests === true },
     { path: '/available-channels', label: t('nav.availableChannels'), icon: GlobeIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
     { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
     { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
@@ -804,6 +821,7 @@ const adminNavItems = computed((): NavItem[] => {
     { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
     { path: '/admin/ops', label: t('nav.ops'), icon: ChartIcon, featureFlag: flagOpsMonitoring },
     { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, hideInSimpleMode: true },
+    { path: '/admin/user-tags', label: t('admin.userTags.title'), icon: UsersIcon, hideInSimpleMode: true },
     { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon },
     {
       path: '/admin/channels',
@@ -894,6 +912,14 @@ const adminNavItems = computed((): NavItem[] => {
     visible.push({ path: `/custom/${cm.id}`, label: cm.label, icon: null, iconSvg: cm.icon_svg })
   }
   return visible
+})
+
+const mobileShortcuts = computed(() => {
+  const paths = isAdmin.value
+    ? ['/admin/dashboard', '/admin/accounts', '/admin/users', '/admin/usage']
+    : ['/dashboard', '/keys', '/usage', '/purchase']
+  const items = isAdmin.value ? adminNavItems.value : userNavItems.value
+  return items.filter(item => paths.includes(item.path))
 })
 
 function toggleSidebar() {

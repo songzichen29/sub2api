@@ -45,6 +45,7 @@ import (
 //   - sql: 原生 SQL 执行器，用于复杂查询和批量操作
 //   - schedulerCache: 调度器缓存，用于在账号状态变更时同步快照
 type accountRepository struct {
+	pool   service.ConcurrencyCache
 	client *dbent.Client // Ent ORM 客户端
 	sql    sqlExecutor   // 原生 SQL 执行接口
 	// schedulerCache 用于在账号状态变更时主动同步快照到缓存，
@@ -134,6 +135,12 @@ func stripCodexFingerprintSeedFromExtraUpdate(extra map[string]any) map[string]a
 
 // NewAccountRepository 创建账户仓储实例。
 // 这是对外暴露的构造函数，返回接口类型以便于依赖注入。
+func ProvideAccountRepository(client *dbent.Client, db *sql.DB, scheduler service.SchedulerCache, cache service.ConcurrencyCache) service.AccountRepository {
+	repo := NewAccountRepository(client, db, scheduler).(*accountRepository)
+	repo.pool = cache
+	return repo
+}
+
 func NewAccountRepository(client *dbent.Client, sqlDB *sql.DB, schedulerCache service.SchedulerCache) service.AccountRepository {
 	return newAccountRepositoryWithSQL(client, sqlDB, schedulerCache)
 }

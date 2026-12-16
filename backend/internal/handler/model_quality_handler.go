@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -210,4 +211,24 @@ func (h *ModelQualityHandler) Cancel(c *gin.Context) {
 		return
 	}
 	response.Accepted(c, gin.H{"cancel_requested": true})
+}
+
+func (h *ModelQualityHandler) ReviewPelican(c *gin.Context) {
+	user, ok := qualityViewer(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Verdict string `json:"verdict" binding:"oneof=normal degraded"`
+		Reason  string `json:"reason" binding:"required,max=500"`
+	}
+	if c.ShouldBindJSON(&in) != nil || strings.TrimSpace(in.Reason) == "" {
+		response.BadRequest(c, "请填写复核结果和依据")
+		return
+	}
+	if err := h.service.ReviewPelican(c.Request.Context(), c.Param("id"), user, in.Verdict, strings.TrimSpace(in.Reason)); err != nil {
+		qualityError(c, err)
+		return
+	}
+	response.Success(c, gin.H{"verdict": in.Verdict})
 }

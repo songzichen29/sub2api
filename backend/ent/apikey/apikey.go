@@ -31,6 +31,10 @@ const (
 	FieldGroupID = "group_id"
 	// FieldSubscriptionID holds the string denoting the subscription_id field in the database.
 	FieldSubscriptionID = "subscription_id"
+	// FieldFallbackGroupID holds the string denoting the fallback_group_id field in the database.
+	FieldFallbackGroupID = "fallback_group_id"
+	// FieldFallbackSubscriptionID holds the string denoting the fallback_subscription_id field in the database.
+	FieldFallbackSubscriptionID = "fallback_subscription_id"
 	// FieldStatus holds the string denoting the status field in the database.
 	FieldStatus = "status"
 	// FieldLastUsedAt holds the string denoting the last_used_at field in the database.
@@ -105,6 +109,8 @@ var Columns = []string{
 	FieldName,
 	FieldGroupID,
 	FieldSubscriptionID,
+	FieldFallbackGroupID,
+	FieldFallbackSubscriptionID,
 	FieldStatus,
 	FieldLastUsedAt,
 	FieldIPWhitelist,
@@ -219,6 +225,16 @@ func ByGroupID(opts ...sql.OrderTermOption) OrderOption {
 // BySubscriptionID orders the results by the subscription_id field.
 func BySubscriptionID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSubscriptionID, opts...).ToFunc()
+}
+
+// ByFallbackGroupID orders the results by the fallback_group_id field.
+func ByFallbackGroupID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldFallbackGroupID, opts...).ToFunc()
+}
+
+// ByFallbackSubscriptionID orders the results by the fallback_subscription_id field.
+func ByFallbackSubscriptionID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldFallbackSubscriptionID, opts...).ToFunc()
 }
 
 // ByStatus orders the results by the status field.

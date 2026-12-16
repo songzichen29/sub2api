@@ -11,14 +11,16 @@ import (
 var ErrDisabled = errors.New("QQ 机器人尚未启用")
 
 type Config struct {
-	ReplySettings            ReplySettings            `json:"reply_settings"`
-	RuntimeChat              RuntimeChatConfig        `json:"runtime_chat"`
-	CommandReplyFormat       string                   `json:"command_reply_format"`
-	NotificationQuietHours   QuietHours               `json:"notification_quiet_hours"`
-	SectionVersions          map[string]string        `json:"section_versions,omitempty"`
-	ChatDisabled             bool                     `json:"chat_disabled"`
-	MemeEnabled              bool                     `json:"meme_enabled"`
-	GroupPolicies            []GroupPolicy            `json:"group_policies"`
+	ReplySettings            ReplySettings     `json:"reply_settings"`
+	RuntimeChat              RuntimeChatConfig `json:"runtime_chat"`
+	CommandReplyFormat       string            `json:"command_reply_format"`
+	NotificationQuietHours   QuietHours        `json:"notification_quiet_hours"`
+	SectionVersions          map[string]string `json:"section_versions,omitempty"`
+	ChatDisabled             bool              `json:"chat_disabled"`
+	MemeEnabled              bool              `json:"meme_enabled"`
+	GroupPolicies            []GroupPolicy     `json:"group_policies"`
+	rewardBudgetOmitted      bool
+	RewardBudgetDaily        *float64                 `json:"reward_budget_daily"`
 	RewardAlertDaily         float64                  `json:"reward_alert_daily"`
 	Moderation               ModerationConfig         `json:"moderation"`
 	HealthNotifications      HealthNotificationConfig `json:"health_notifications"`
@@ -35,6 +37,13 @@ type Config struct {
 	BaseURL                  string                   `json:"base_url"`
 	APIKey                   string                   `json:"api_key"`
 	APIKeySet                bool                     `json:"api_key_set"`
+	SceneModels              map[string]string        `json:"scene_models"`
+	BackupEnabled            bool                     `json:"backup_enabled"`
+	BackupBaseURL            string                   `json:"backup_base_url"`
+	BackupAPIKey             string                   `json:"backup_api_key"`
+	BackupAPIKeySet          bool                     `json:"backup_api_key_set"`
+	ClearBackupAPIKey        bool                     `json:"clear_backup_api_key,omitempty"`
+	BackupModel              string                   `json:"backup_model"`
 	ChatModel                string                   `json:"chat_model"`
 	ChatProtocol             string                   `json:"chat_protocol"`
 	ImageEnabled             bool                     `json:"image_enabled"`
@@ -81,6 +90,8 @@ func (c Config) Public() Config {
 	c.SectionVersions = configVersions(c)
 	c.AppSecretSet = c.AppSecret != ""
 	c.APIKeySet = c.APIKey != ""
+	c.BackupAPIKeySet = c.BackupAPIKey != ""
+	c.BackupAPIKey = ""
 	c.ImageAPIKeySet = c.ImageAPIKey != ""
 	c.AppSecret = ""
 	c.APIKey = ""

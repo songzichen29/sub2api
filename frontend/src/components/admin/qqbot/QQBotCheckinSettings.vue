@@ -13,15 +13,8 @@
         <label class="space-y-1">{{ t('qqbot.minAmount') }}<input v-model.number="form.min_amount" data-testid="min-amount" type="number" min="0" max="1000" step="0.00000001" required class="input" /></label>
         <label class="space-y-1">{{ t('qqbot.maxAmount') }}<input v-model.number="form.max_amount" data-testid="max-amount" type="number" min="0" max="1000" step="0.00000001" required class="input" /></label>
       </div>
-      <div class="space-y-3 rounded-lg border p-4 dark:border-dark-700">
-        <h2 class="font-medium">{{ t('qqbot.rechargeEligibility') }}</h2>
-        <p class="text-sm text-gray-500">{{ t('qqbot.rechargeEligibilityHelp') }}</p>
-        <label class="block space-y-1">{{ t('qqbot.rechargeWindowDays') }}<input v-model.number="form.recharge_window_days" data-testid="recharge-window-days" type="number" min="1" max="3650" step="1" required class="input" /></label>
-        <div class="grid gap-4 sm:grid-cols-2">
-          <label class="space-y-1">{{ t('qqbot.minimumLifetimeRecharge') }}<input v-model.number="form.min_recharge_total" data-testid="min-recharge-total" type="number" min="0" max="1000000000" step="0.01" required class="input" /></label>
-          <label class="space-y-1">{{ t('qqbot.minimumRecentRecharge', { days: form.recharge_window_days }) }}<input v-model.number="form.min_recharge_30d" data-testid="min-recharge-30d" type="number" min="0" max="1000000000" step="0.01" required class="input" /></label>
-        </div>
-      </div>
+      <QQBotCheckinEligibility v-if="form.eligibility" v-model="form.eligibility" :disabled="busy" />
+      <QQBotCheckinEligibility v-if="form.counting_eligibility" v-model="form.counting_eligibility" :disabled="busy" counting />
       <fieldset class="space-y-3 rounded-lg border p-4 dark:border-dark-700" :disabled="busy">
         <legend class="font-medium">{{ t('qqbot.growth.streakTitle') }}</legend>
         <p class="text-sm text-gray-500">{{ t('qqbot.growth.streakHelp') }}</p>
@@ -38,8 +31,10 @@
   </div>
 </template>
 <script setup lang="ts">
+import QQBotCheckinEligibility from './QQBotCheckinEligibility.vue'
+import { validCheckinEligibility } from './checkinEligibility'
 import { useQQDraft } from './useQQDraft'
-import { onMounted, ref } from 'vue'
+import { inject, onMounted, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { QQCheckinConfig } from '@/api/qqcommunity'
 import { loadCheckinConfig, saveCheckinSettings } from './checkinSettings'
@@ -55,8 +50,10 @@ async function save() {
   if (!form.value || busy.value) return
   error.value = ''; notice.value = ''
   if (!Number.isFinite(form.value.min_amount) || !Number.isFinite(form.value.max_amount) || form.value.min_amount > form.value.max_amount) { error.value = t('qqbot.invalidRange'); return }
-  if (![form.value.min_recharge_total, form.value.min_recharge_30d].every(n => Number.isFinite(n) && n >= 0 && n <= 1_000_000_000 && Number(n.toFixed(2)) === n)) { error.value = t('qqbot.invalidRechargeThreshold'); return }
-  if (!Number.isInteger(form.value.recharge_window_days) || form.value.recharge_window_days < 1 || form.value.recharge_window_days > 3650) { error.value = t('qqbot.invalidRechargeWindow'); return }
+  if (!validCheckinEligibility(form.value.eligibility) || !validCheckinEligibility(form.value.counting_eligibility)) {
+    error.value = t('qqbot.eligibility.invalid')
+    return
+  }
   if (!Number.isInteger(form.value.streak_days) || form.value.streak_days < 1 || form.value.streak_days > 3650) {
     error.value = t('qqbot.growth.invalidStreakDays')
     return
@@ -70,8 +67,18 @@ async function save() {
   catch (e) { error.value = (e as Error).message || t('common.error') }
   finally { busy.value = false }
 }
-onMounted(async () => {
-  try { form.value = await loadCheckinConfig() }
-  catch (e) { error.value = (e as Error).message || t('common.error') }
-})
+async function load() {
+  if (dirty.value) return
+  try {
+    const saved = await loadCheckinConfig()
+    if (dirty.value) return
+    form.value = saved
+    markSaved()
+    error.value = ''
+    notice.value = ''
+  } catch (e) { error.value = (e as Error).message || t('common.error') }
+}
+const templateRevision = inject<Ref<number>>('qqActivityTemplateRevision')
+if (templateRevision) watch(templateRevision, load)
+onMounted(load)
 </script>

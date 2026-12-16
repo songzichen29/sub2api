@@ -81,6 +81,17 @@
               />
             </div>
             <div v-if="validAmount > 0" class="card p-6">
+              <label v-if="wallet.some(item => item.scope !== 'subscription')" class="mb-2 block text-sm">
+                {{ t('admin.pool.wallet') }}
+                <select class="input mt-1" :value="couponCode" @change="couponCode = ($event.target as HTMLSelectElement).value">
+                  <option value="">{{ t('admin.pool.noCoupon') }}</option>
+                  <option v-for="entry in wallet.filter(item => item.scope !== 'subscription')" :key="entry.code" :value="entry.code">
+                    {{ entry.type === 'bonus' ? '+' : '−' }}{{ entry.type === 'percent' ? (entry.value * 100).toFixed(1) + '%' : '$' + entry.value }}
+                    · {{ t('admin.pool.minimum') }} {{ entry.min_amount }} · {{ new Date(entry.expires_at).toLocaleDateString() }}
+                  </option>
+                </select>
+              </label>
+              <p v-if="pricePreview?.coupon_info?.type === 'bonus'" class="text-sm text-emerald-600">{{ t('admin.pool.couponBonus') }} +$ {{ pricePreview.coupon_info.value }}</p>
               <CouponInput
                 v-model="couponCode"
                 :loading="pricePreviewLoading"
@@ -272,6 +283,16 @@
                 />
               </div>
               <div v-if="selectedPlan.price > 0" class="card p-6">
+              <label v-if="wallet.some(item => item.scope !== 'balance')" class="mb-2 block text-sm">
+                {{ t('admin.pool.wallet') }}
+                <select class="input mt-1" :value="couponCode" @change="couponCode = ($event.target as HTMLSelectElement).value">
+                  <option value="">{{ t('admin.pool.noCoupon') }}</option>
+                  <option v-for="entry in wallet.filter(item => item.scope !== 'balance')" :key="entry.code" :value="entry.code">
+                    {{ entry.type === 'bonus' ? '+' : '−' }}{{ entry.type === 'percent' ? (entry.value * 100).toFixed(1) + '%' : '$' + entry.value }}
+                    · {{ t('admin.pool.minimum') }} {{ entry.min_amount }} · {{ new Date(entry.expires_at).toLocaleDateString() }}
+                  </option>
+                </select>
+              </label>
                 <CouponInput
                   v-model="couponCode"
                   :loading="pricePreviewLoading"
@@ -397,6 +418,7 @@ import { formatBalanceRechargeMultiplier, formatRechargeBonusNumber, normalizeRe
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import AmountInput from '@/components/payment/AmountInput.vue'
+import { apiClient } from '@/api/client'
 import CouponInput from '@/components/payment/CouponInput.vue'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
 import PriceBreakdown from '@/components/payment/PriceBreakdown.vue'
@@ -450,6 +472,15 @@ const amount = ref<number | null>(null)
 const selectedMethod = ref('')
 const selectedPlan = ref<SubscriptionPlan | null>(null)
 const couponCode = ref('')
+type WalletEntry = { code: string; value: number; min_amount: number; type: 'fixed' | 'percent' | 'bonus'; scope: string; expires_at: string }
+const wallet = ref<WalletEntry[]>([])
+async function loadWallet() {
+  try {
+    wallet.value = (await apiClient.get<WalletEntry[]>('/payment/wallet')).data
+  } catch {
+    appStore.showError(t('admin.pool.walletError'))
+  }
+}
 const pricePreview = ref<PricePreviewResponse | null>(null)
 const pricePreviewLoading = ref(false)
 const couponMessage = ref('')
@@ -1476,6 +1507,7 @@ async function resumeWechatPaymentFromQuery() {
 }
 
 onMounted(async () => {
+  void loadWallet()
   try {
     const res = await paymentAPI.getCheckoutInfo()
     checkout.value = res.data

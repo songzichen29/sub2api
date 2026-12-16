@@ -54,10 +54,16 @@
       <time>{{ qualityTime(run.started_at) }}</time>
       <span>{{ run.result?.duration_ms != null ? `${(run.result.duration_ms / 1000).toFixed(1)}s` : '—' }}</span>
     </footer>
+    <fieldset v-if="admin && run.verdict === 'unknown' && run.target.benchmark === 'pelican' && run.result?.html" :disabled="reviewing" class="flex flex-wrap gap-2 border-t p-3 dark:border-dark-600">
+      <input v-model="reason" maxlength="500" class="input" :placeholder="t('admin.pool.reviewReason')" />
+      <button v-for="verdict in (['normal', 'degraded'] as const)" :key="verdict" type="button" class="btn btn-secondary" :disabled="!reason.trim()" @click="review(verdict)">{{ t('admin.pool.' + verdict) }}</button>
+    </fieldset>
   </article>
 </template>
 
 <script setup lang="ts">
+import { reviewPelican } from '@/api/modelQuality'
+import { useAppStore } from '@/stores/app'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ModelQualityAnswer from './ModelQualityAnswer.vue'
@@ -66,9 +72,23 @@ import ModelQualityPreview from './ModelQualityPreview.vue'
 import ModelQualitySuccessRate from './ModelQualitySuccessRate.vue'
 import { qualityColor, qualityRates, qualityTime, qualityVerdict } from './qualityPresentation'
 
-const props = defineProps<{ run: QualityRun; planName?: string; highlighted?: boolean; bodyHeight: string }>()
-const emit = defineEmits<{ expand: [run: QualityRun] }>()
+const props = defineProps<{ admin?: boolean; run: QualityRun; planName?: string; highlighted?: boolean; bodyHeight: string }>()
+const emit = defineEmits<{ reviewed: []; expand: [run: QualityRun] }>()
 const { t } = useI18n()
+const app = useAppStore()
+const reason = ref('')
+const reviewing = ref(false)
+async function review(verdict: 'normal' | 'degraded') {
+  reviewing.value = true
+  try {
+    await reviewPelican(props.run.id, verdict, reason.value.trim())
+    emit('reviewed')
+  } catch {
+    app.showError(t('admin.pool.reviewFailed'))
+  } finally {
+    reviewing.value = false
+  }
+}
 const mode = ref<'preview' | 'source'>('preview')
 const localAnswerCheck = computed(() => props.run.result?.assessment?.basis === 'answer_exact')
 const emptyStats = { total: 0, passed: 0, failed: 0, errors: 0, unknown: 0 }

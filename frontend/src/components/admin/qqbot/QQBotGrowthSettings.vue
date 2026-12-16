@@ -19,11 +19,19 @@
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block space-y-1">{{ t('qqbot.growth.name') }}<input v-model="task.name" :data-testid="'task-name-' + index" maxlength="40" required class="input" /></label>
             <label class="block space-y-1">{{ t('qqbot.growth.kind') }}
-              <select v-model="task.kind" :data-testid="'task-kind-' + index" class="input" @change="task.target = targets[task.kind]">
+              <select v-model="task.kind" :data-testid="'task-kind-' + index" class="input" @change="changeKind(task)">
                 <option v-for="kind in kinds" :key="kind" :value="kind">{{ t('qqbot.growth.kinds.' + kind) }}</option>
               </select>
             </label>
             <label class="block space-y-1">{{ t('qqbot.growth.targets.' + task.kind) }}<input v-model.number="task.target" :data-testid="'task-target-' + index" type="number" :min="isAmountKind(task.kind) ? 0.01 : 1" :max="targetLimit(task.kind)" :step="isAmountKind(task.kind) ? 0.01 : 1" :readonly="task.kind === 'binding'" required class="input" /></label>
+            <label v-if="canRepeat(task.kind)" class="block space-y-1">{{ t('qqbot.growth.period') }}
+              <select class="input" :value="task.period || 'once'" @change="task.period = ($event.target as HTMLSelectElement).value as QQGrowthTask['period']">
+                <option v-for="period in ['once','daily','weekly']" :key="period" :value="period">{{ t(`qqbot.growth.periods.${period}`) }}</option>
+              </select>
+            </label>
+            <label v-if="amountDays(task.kind)" class="block space-y-1">{{ t('qqbot.eligibility.dailyAmount') }}
+              <input v-model.number="task.daily_amount" type="number" min="0.01" max="1000000000" step="0.01" required class="input" />
+            </label>
           </div>
           <QQBotGrowthRewardFields v-model="task.reward" prefix="task" :index="index" />
           <p class="text-sm text-gray-500">{{ t('qqbot.growth.typeHelp.' + task.kind) }}</p>
@@ -99,9 +107,9 @@ import QQBotGrowthRewardFields from './QQBotGrowthRewardFields.vue'
 import { normalizeGrowthReward, rewardEnabled, validGrowthReward } from './growthReward'
 
 const { t } = useI18n()
-const kinds: QQGrowthTaskKind[] = ['binding', 'usage_count', 'checkin_total', 'checkin_streak', 'recharge_total', 'usage_tokens', 'usage_amount']
+const kinds: QQGrowthTaskKind[] = ['binding', 'usage_count', 'checkin_total', 'checkin_streak', 'recharge_total', 'usage_tokens', 'usage_amount', 'usage_amount_days', 'usage_amount_streak', 'recharge_days', 'recharge_streak']
 const periodicKinds: QQGrowthTaskKind[] = ['usage_amount', 'usage_tokens', 'usage_count', 'recharge_total', 'checkin_total']
-const targets: Record<QQGrowthTaskKind, number> = { binding: 1, usage_count: 10, checkin_total: 7, checkin_streak: 7, recharge_total: 10, usage_tokens: 1_000_000, usage_amount: 10 }
+const targets: Record<QQGrowthTaskKind, number> = { usage_amount_days: 7, usage_amount_streak: 7, recharge_days: 7, recharge_streak: 7, binding: 1, usage_count: 10, checkin_total: 7, checkin_streak: 7, recharge_total: 10, usage_tokens: 1_000_000, usage_amount: 10 }
 const maxTasks = 12
 const newTaskKind = ref<QQGrowthTaskKind>('checkin_total')
 const newPeriodicKind = ref<QQGrowthTaskKind>('usage_amount')
@@ -113,6 +121,15 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 
+const amountDays = (kind: QQGrowthTaskKind) => ['usage_amount_days','usage_amount_streak','recharge_days','recharge_streak'].includes(kind)
+const canRepeat = (kind: QQGrowthTaskKind) => ['usage_count','usage_tokens','usage_amount','recharge_total'].includes(kind)
+function changeKind(task: QQGrowthTask) {
+  task.target = targets[task.kind]
+  if (!canRepeat(task.kind)) delete task.period
+  delete task.daily_amount
+  if (amountDays(task.kind)) task.daily_amount = 1
+}
+
 function isAmountKind(kind: QQGrowthTaskKind) { return kind === 'recharge_total' || kind === 'usage_amount' }
 
 function targetLimit(kind: QQGrowthTaskKind) {
@@ -122,7 +139,7 @@ function targetLimit(kind: QQGrowthTaskKind) {
 function addTask(section: 'tasks' | 'periodic_tasks') {
   if (!form.value || busy.value || form.value.growth[section].length >= maxTasks) return
   const kind = section === 'tasks' ? newTaskKind.value : newPeriodicKind.value
-  form.value.growth[section].push({ id: 'task_' + crypto.randomUUID().replace(/-/g, ''), name: t('qqbot.growth.kinds.' + kind), kind, target: targets[kind], chances: 1, reward: normalizeGrowthReward(undefined, 1), enabled: false })
+  form.value.growth[section].push({ id: 'task_' + crypto.randomUUID().replace(/-/g, ''), name: t('qqbot.growth.kinds.' + kind), kind, target: targets[kind], ...(amountDays(kind) ? { daily_amount: 1 } : {}), chances: 1, reward: normalizeGrowthReward(undefined, 1), enabled: false })
 }
 
 function validTask(task: QQGrowthTask) {

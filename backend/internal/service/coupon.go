@@ -3,6 +3,7 @@ package service
 import "time"
 
 const (
+	CouponTypeBonus   = "bonus"
 	CouponTypeFixed   = "fixed"
 	CouponTypePercent = "percent"
 
@@ -19,6 +20,7 @@ const (
 )
 
 type Coupon struct {
+	OwnerID      int64
 	ID           int64
 	Code         string
 	Type         string

@@ -570,6 +570,10 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		}
 	}
 
+	if pool, ok := ctx.Value(poolSelectionKey{}).(poolSelection); ok && !pool.allows(accountID) {
+		return 0, nil, "", nil
+	}
+
 	// composite 账号池要求续链必须命中归属账号（handler 池守卫），删除绑定即永久断链：
 	// 池上下文中只在归属账号永久不可用时删除（previousResponseOwnerPermanentlyUnusable），
 	// 限流、过载、临时不可调度、运行时熔断、调度阈值门等瞬态与配额暂停、利润否决同语义，

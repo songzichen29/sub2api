@@ -11,7 +11,7 @@ export class RuntimeConfig {
     return this.value;
   }
   policy() {
-    const { model_api_key, persona, base_persona, knowledge_prompt, reply_settings, analysis, ...policy } = this.snapshot();
+    const { model_api_key, backup_connection, persona, base_persona, knowledge_prompt, reply_settings, analysis, ...policy } = this.snapshot();
     return policy;
   }
   async request(stage, url, options) {
@@ -39,11 +39,29 @@ export class RuntimeConfig {
     const config = await response.json().catch(error=>{throw Object.assign(error,{stage:'config',status:response.status});});
     if (config.bot_id !== this.bootstrap.bot_id || !Array.isArray(config.groups) || !Array.isArray(config.private_users) || !/^[a-f0-9]{64}$/u.test(config.revision || '')) throw Object.assign(new Error('invalid_configuration'),{stage:'config'});
     this.value = config; this.updated = Date.now();
+    const claim = this.runReview && !this.reviewPending;
+    if (claim) headers['X-QQ-Review'] = '1';
     const report = await this.request('status', new URL('status', url), {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision: config.revision, ...this.stats() }), signal: AbortSignal.timeout(8000), redirect: 'error'
     });
     if (!report.ok) throw Object.assign(new Error('runtime_report_rejected'), { stage: 'status', status: report.status });
+    if (claim) {
+      const { review } = await report.json();
+      if (review) {
+        this.reviewPending = this.runReview(review, config)
+          .then(result => this.reportQuality(result))
+          .catch(error => console.error(JSON.stringify({event:'review_failed', ...errorFields(error)})))
+          .finally(() => { this.reviewPending = undefined; });
+      }
+    }
+  }
+  async reportQuality(body) {
+    const response = await this.request('answer-quality', new URL('answer-quality', this.bootstrap.site_config_url), {
+      method:'POST', headers:{Authorization:'Bearer '+this.token,'X-Self-ID':this.bootstrap.bot_id,'Content-Type':'application/json'},
+      body:JSON.stringify(body), signal:AbortSignal.timeout(8000), redirect:'error'
+    });
+    if (!response.ok) throw Object.assign(new Error('quality_report_rejected'), {status:response.status});
   }
   async start() {
     await this.refresh();

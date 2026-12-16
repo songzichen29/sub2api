@@ -65,6 +65,12 @@ describe("profitDecimalToPercent", () => {
 });
 
 describe("validateProfitControlFormState", () => {
+  it("checks the combined margin and buffer for DeepSeek", () => {
+    expect(validateProfitControlFormState(formState({
+      platform: "deepseek", profit_safety_buffer_percent: 70,
+    }))).toBe("sumTooHigh");
+  });
+
   it("passes valid enabled configurations", () => {
     expect(validateProfitControlFormState(formState())).toBeNull();
     expect(

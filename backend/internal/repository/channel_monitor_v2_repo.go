@@ -402,6 +402,37 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 	if channelMonitorV2RestrictedGroupScopeEmpty(filter, cfg) {
 		return &service.ChannelMonitorV2Matrix{GroupBy: groupBy, Items: []service.ChannelMonitorV2MatrixRow{}}, nil
 	}
+	if filter.GroupOutcomesOnly {
+		recent, err := r.loadRecentRequests(ctx, filter, cfg, groupBy, false)
+		if err != nil {
+			return nil, err
+		}
+		groups := make(map[int64][]service.ChannelMonitorV2RecentRequest)
+		for key, items := range recent {
+			groups[key.groupID] = append(groups[key.groupID], items...)
+		}
+		matrix := &service.ChannelMonitorV2Matrix{GroupBy: groupBy, GroupOutcomes: make(map[int64][]service.ChannelMonitorV2OutcomeSegment)}
+		for id, items := range groups {
+			sort.SliceStable(items, func(i, j int) bool { return items[i].OccurredAt.After(items[j].OccurredAt) })
+			if len(items) > 100 {
+				items = items[:100]
+			}
+			start := filter.Start
+			if len(items) == 100 {
+				start = items[99].OccurredAt
+			}
+			segments := make([]service.ChannelMonitorV2OutcomeSegment, 20)
+			for _, item := range items {
+				pos := min(19, int(20*item.OccurredAt.Sub(start)/filter.End.Sub(start)))
+				segments[pos].Count++
+				if item.Status == "success" || item.Status == "slow" {
+					segments[pos].Passed++
+				}
+			}
+			matrix.GroupOutcomes[id] = segments
+		}
+		return matrix, nil
+	}
 	coverage, err := r.loadCoverage(ctx, filter)
 	if err != nil {
 		return nil, err
@@ -605,7 +636,11 @@ func (r *channelMonitorV2Repository) loadRecentRequests(
 		}
 		conditions = append(conditions, "p.display_model IN ("+sqlPlaceholders(len(filter.Models))+")")
 	}
-	args = append(args, channelMonitorV2RecentRequestLimit)
+	limit := channelMonitorV2RecentRequestLimit
+	if filter.GroupOutcomesOnly {
+		limit = 100
+	}
+	args = append(args, limit)
 	adminMessage := `LEFT(COALESCE(NULLIF(e.upstream_error_message,''),NULLIF(e.error_message,''),NULLIF(e.upstream_error_detail,''),NULLIF(e.error_body,''),e.error_type,''),600)`
 	query := `WITH source_rows AS (
 		SELECT ul.id,ul.created_at AS occurred_at,

@@ -34,7 +34,7 @@ func TestCheckinMySQLLocalDaysAndStreakReward(t *testing.T) {
 		`INSERT INTO qqc_transaction_lock VALUES(1)`,
 		`CREATE TEMPORARY TABLE qqc_rewards(
  id BIGINT AUTO_INCREMENT PRIMARY KEY,reward_key VARCHAR(191) NOT NULL UNIQUE,
- user_id BIGINT NOT NULL,kind VARCHAR(32) NOT NULL,created_at DATETIME(6) NOT NULL,
+ user_id BIGINT NOT NULL,kind VARCHAR(32) NOT NULL,counts_for_streak TINYINT(1) NOT NULL DEFAULT 1,created_at DATETIME(6) NOT NULL,
  checkin_day DATE GENERATED ALWAYS AS (CASE WHEN kind='checkin' THEN DATE(DATE_ADD(created_at,INTERVAL 8 HOUR)) ELSE NULL END) STORED,
  UNIQUE KEY qqc_checkin_account_day(user_id,checkin_day))`,
 		`CREATE TEMPORARY TABLE qqc_reward_codes(
@@ -103,4 +103,10 @@ func TestCheckinMySQLLocalDaysAndStreakReward(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 8, total)
 	require.Equal(t, 8, streak)
+	_, err = db.ExecContext(ctx, "UPDATE qqc_rewards SET counts_for_streak=0 WHERE reward_key='checkin:42:2026-11-28'")
+	require.NoError(t, err)
+	total, streak, err = checkinProgress(ctx, store, 42, tomorrow)
+	require.NoError(t, err)
+	require.Equal(t, 7, total)
+	require.Zero(t, streak)
 }

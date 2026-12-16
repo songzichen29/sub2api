@@ -55,7 +55,7 @@ func (r *couponRepository) GetByID(ctx context.Context, id int64) (*service.Coup
 		}
 		return nil, err
 	}
-	return couponEntityToService(m), nil
+	return couponWithOwner(ctx, clientFromContext(ctx, r.client), m)
 }
 
 func (r *couponRepository) GetByCode(ctx context.Context, code string) (*service.Coupon, error) {
@@ -66,7 +66,7 @@ func (r *couponRepository) GetByCode(ctx context.Context, code string) (*service
 		}
 		return nil, err
 	}
-	return couponEntityToService(m), nil
+	return couponWithOwner(ctx, clientFromContext(ctx, r.client), m)
 }
 
 func (r *couponRepository) GetByCodeForUpdate(ctx context.Context, code string) (*service.Coupon, error) {
@@ -81,7 +81,7 @@ func (r *couponRepository) GetByCodeForUpdate(ctx context.Context, code string) 
 		}
 		return nil, err
 	}
-	return couponEntityToService(m), nil
+	return couponWithOwner(ctx, clientFromContext(ctx, r.client), m)
 }
 
 func (r *couponRepository) Update(ctx context.Context, c *service.Coupon) error {
@@ -294,4 +294,19 @@ func couponUsageEntityToService(m *dbent.CouponUsage) *service.CouponUsage {
 		UsedAt:         m.UsedAt,
 		Status:         m.Status,
 	}
+}
+
+func couponWithOwner(ctx context.Context, client *dbent.Client, m *dbent.Coupon) (*service.Coupon, error) {
+	rows, err := client.QueryContext(ctx, "SELECT user_id FROM coupon_wallet WHERE coupon_id=?", m.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	c := couponEntityToService(m)
+	if rows.Next() {
+		if err := rows.Scan(&c.OwnerID); err != nil {
+			return nil, err
+		}
+	}
+	return c, rows.Err()
 }

@@ -20,13 +20,15 @@ const (
 )
 
 type CheckinConfig struct {
-	StreakReward  *GrowthReward `json:"streak_reward,omitempty"`
-	StreakDays    int           `json:"streak_days"`
-	StreakChances int           `json:"streak_chances"`
-	Growth        GrowthConfig  `json:"growth"`
-	Enabled       bool          `json:"enabled"`
-	MinAmount     float64       `json:"min_amount"`
-	MaxAmount     float64       `json:"max_amount"`
+	Eligibility         *CheckinEligibilityRules `json:"eligibility,omitempty"`
+	CountingEligibility *CheckinEligibilityRules `json:"counting_eligibility,omitempty"`
+	StreakReward        *GrowthReward            `json:"streak_reward,omitempty"`
+	StreakDays          int                      `json:"streak_days"`
+	StreakChances       int                      `json:"streak_chances"`
+	Growth              GrowthConfig             `json:"growth"`
+	Enabled             bool                     `json:"enabled"`
+	MinAmount           float64                  `json:"min_amount"`
+	MaxAmount           float64                  `json:"max_amount"`
 	RechargeRequirement
 }
 type InviteConfig struct {
@@ -141,6 +143,12 @@ func (s *Service) SaveInviteConfig(ctx context.Context, c InviteConfig) error {
 	return err
 }
 func validateCheckin(c CheckinConfig) error {
+	if err := validateCheckinEligibility(c.Eligibility); err != nil {
+		return err
+	}
+	if err := validateCheckinEligibility(c.CountingEligibility); err != nil {
+		return err
+	}
 	if err := validateGrowth(c); err != nil {
 		return err
 	}

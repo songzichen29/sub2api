@@ -112,7 +112,13 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 
 		// ── 2. 验证 Key 存在 ─────────────────────────────────────────
 
-		apiKey, err := apiKeyService.GetByKey(c.Request.Context(), apiKeyString)
+		var apiKey *service.APIKey
+		var err error
+		if owner, ok := c.Request.Context().Value(batchImageOwnerKey{}).(*service.APIKey); ok {
+			apiKey = owner
+		} else {
+			apiKey, err = apiKeyService.GetByKey(c.Request.Context(), apiKeyString)
+		}
 		if err != nil {
 			if errors.Is(err, service.ErrAPIKeyNotFound) {
 				setAPIKeyAuthFailureContext(c, apiKeySource, apiKeyString)
@@ -285,6 +291,14 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 
 		if subscription != nil {
 			c.Set(string(ContextKeySubscription), subscription)
+		}
+		if !skipBilling || billingInfoRequest {
+			pricingCtx, priceErr := apiKeyService.FreezeGroupRates(c.Request.Context(), apiKey)
+			if priceErr != nil {
+				AbortWithError(c, 503, "PRICING_UNAVAILABLE", "分组计费倍率读取失败")
+				return
+			}
+			c.Request = c.Request.WithContext(apiKeyService.WithKeyFallback(pricingCtx, apiKey, subscriptionService))
 		}
 		_ = apiKeyService.TouchLastUsed(c.Request.Context(), apiKey.ID)
 

@@ -127,15 +127,17 @@ async function parseBatchImageError(response: Response): Promise<Error> {
   }
 }
 
-function authHeaders(apiKey: string, extra?: HeadersInit): HeadersInit {
+function authHeaders(apiKey: string | number, extra?: HeadersInit): HeadersInit {
   return {
-    Authorization: `Bearer ${apiKey}`,
+    ...(typeof apiKey === 'number'
+      ? { Authorization: `Bearer ${localStorage.getItem('auth_token')}`, 'X-Panel-Key-ID': String(apiKey) }
+      : { Authorization: `Bearer ${apiKey}` }),
     ...extra,
   }
 }
 
 export async function submitBatchImageJob(
-  apiKey: string,
+  apiKey: string | number,
   payload: BatchImageSubmitRequest,
   idempotencyKey: string,
 ): Promise<BatchImageJob> {
@@ -151,7 +153,7 @@ export async function submitBatchImageJob(
   return response.json()
 }
 
-export async function getBatchImageJob(apiKey: string, batchId: string): Promise<BatchImageJob> {
+export async function getBatchImageJob(apiKey: string | number, batchId: string): Promise<BatchImageJob> {
   const response = await fetch(buildGatewayUrl(`/v1/images/batches/${encodeURIComponent(batchId)}`), {
     headers: authHeaders(apiKey),
   })
@@ -159,7 +161,7 @@ export async function getBatchImageJob(apiKey: string, batchId: string): Promise
   return response.json()
 }
 
-export async function listBatchImageJobs(apiKey: string, options: number | BatchImageJobsListOptions = 20): Promise<BatchImageJobsResponse> {
+export async function listBatchImageJobs(apiKey: string | number, options: number | BatchImageJobsListOptions = 20): Promise<BatchImageJobsResponse> {
   const params = new URLSearchParams()
   if (typeof options === 'number') {
     params.set('limit', String(options))
@@ -179,7 +181,7 @@ export async function listBatchImageJobs(apiKey: string, options: number | Batch
   return response.json()
 }
 
-export async function listBatchImageModels(apiKey: string): Promise<BatchImageModelsResponse> {
+export async function listBatchImageModels(apiKey: string | number): Promise<BatchImageModelsResponse> {
   const response = await fetch(buildGatewayUrl('/v1/images/batches/models'), {
     headers: authHeaders(apiKey),
   })
@@ -188,7 +190,7 @@ export async function listBatchImageModels(apiKey: string): Promise<BatchImageMo
 }
 
 export async function listBatchImageItems(
-  apiKey: string,
+  apiKey: string | number,
   batchId: string,
   status = '',
 ): Promise<BatchImageItemsResponse> {
@@ -200,7 +202,7 @@ export async function listBatchImageItems(
   return response.json()
 }
 
-export async function cancelBatchImageJob(apiKey: string, batchId: string): Promise<BatchImageJob> {
+export async function cancelBatchImageJob(apiKey: string | number, batchId: string): Promise<BatchImageJob> {
   const response = await fetch(buildGatewayUrl(`/v1/images/batches/${encodeURIComponent(batchId)}/cancel`), {
     method: 'POST',
     headers: authHeaders(apiKey),
@@ -209,7 +211,7 @@ export async function cancelBatchImageJob(apiKey: string, batchId: string): Prom
   return response.json()
 }
 
-export async function downloadBatchImageZip(apiKey: string, batchId: string): Promise<Blob> {
+export async function downloadBatchImageZip(apiKey: string | number, batchId: string): Promise<Blob> {
   const response = await fetch(buildGatewayUrl(`/v1/images/batches/${encodeURIComponent(batchId)}/download`), {
     headers: authHeaders(apiKey),
   })
@@ -217,7 +219,7 @@ export async function downloadBatchImageZip(apiKey: string, batchId: string): Pr
   return response.blob()
 }
 
-export async function getBatchImageItemContent(apiKey: string, batchId: string, customId: string, imageIndex = 0): Promise<Blob> {
+export async function getBatchImageItemContent(apiKey: string | number, batchId: string, customId: string, imageIndex = 0): Promise<Blob> {
   const response = await fetch(buildGatewayUrl(`/v1/images/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(customId)}/content?image_index=${encodeURIComponent(String(imageIndex))}`), {
     headers: authHeaders(apiKey),
   })
@@ -225,7 +227,7 @@ export async function getBatchImageItemContent(apiKey: string, batchId: string, 
   return response.blob()
 }
 
-export async function deleteBatchImageJobRecord(apiKey: string, batchId: string): Promise<void> {
+export async function deleteBatchImageJobRecord(apiKey: string | number, batchId: string): Promise<void> {
   const response = await fetch(buildGatewayUrl(`/v1/images/batches/${encodeURIComponent(batchId)}`), {
     method: 'DELETE',
     headers: authHeaders(apiKey),

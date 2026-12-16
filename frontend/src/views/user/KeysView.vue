@@ -118,9 +118,10 @@
           <template #cell-key="{ value, row }">
             <div class="flex items-center gap-2">
               <code class="code text-xs">
-                {{ maskApiKey(value) }}
+                {{ row.masked ? value : maskApiKey(value) }}
               </code>
               <button
+                v-if="!row.masked"
                 @click="copyToClipboard(value, row.id)"
                 class="rounded-lg p-1 transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
                 :class="
@@ -193,6 +194,12 @@
                   />
                 </svg>
               </button>
+              <div v-if="row.fallback_group_id" class="mt-1 text-xs text-gray-500">
+                {{ t('keys.fallback') }} · {{ groups.find(g => g.id === row.fallback_group_id)?.name ?? '#' + row.fallback_group_id }}
+                <span v-if="row.fallback_subscription_id">#{{ row.fallback_subscription_id }}</span>
+              </div>
+              <GroupChannelStatus v-if="monitorEnabled && row.group_id" compact class="mt-1"
+                :outcomes="outcomes[row.group_id]" :loading="statusLoading" :unavailable="statusUnavailable" />
             </div>
           </template>
 
@@ -406,6 +413,7 @@
             <div class="flex items-center gap-1">
               <!-- Use Key Button -->
               <button
+                v-if="!row.masked"
                 @click="openUseKeyModal(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400"
               >
@@ -414,12 +422,20 @@
               </button>
               <!-- Import to CC Switch Button -->
               <button
-                v-if="!publicSettings?.hide_ccs_import_button"
+                v-if="!row.masked && !publicSettings?.hide_ccs_import_button"
                 @click="importToCcswitch(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
               >
                 <Icon name="upload" size="sm" />
                 <span class="text-xs">{{ t('keys.importToCcSwitch') }}</span>
+              </button>
+              <button
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-900/20"
+                :disabled="rotating"
+                @click="rotationTarget = row"
+              >
+                <Icon name="refresh" size="sm" />
+                <span class="text-xs">{{ t('keys.rotate') }}</span>
               </button>
               <!-- Toggle Status Button -->
               <button
@@ -594,10 +610,17 @@
                   :description="(option as unknown as GroupOption).description"
                   :selected="selected"
                 />
+                <GroupChannelStatus v-if="monitorEnabled" :outcomes="outcomes[(option as unknown as GroupOption).groupId]" :loading="statusLoading" :unavailable="statusUnavailable" />
                 <SubscriptionQuotaSummary v-if="(option as unknown as GroupOption).subscription" :subscription="(option as unknown as GroupOption).subscription!" />
               </div>
             </template>
           </Select>
+        </div>
+
+        <div v-if="fallbackOptions.length">
+          <label class="input-label">{{ t('keys.fallback') }}</label>
+          <Select v-model="fallbackSelection" :options="[{ label: t('keys.noFallback'), value: 0 }, ...fallbackOptions]" />
+          <p class="input-hint">{{ t('keys.fallbackHint') }}</p>
         </div>
 
         <!-- Custom Key Section (only for create) -->
@@ -1054,6 +1077,42 @@
       @updated="handleBulkUpdated"
     />
 
+    <ConfirmDialog
+      :show="!!rotationTarget"
+      :title="t('keys.rotate')"
+      :message="t('keys.rotateWarning', { name: rotationTarget?.name })"
+      :confirm-text="t('keys.rotate')"
+      :cancel-text="t('common.cancel')"
+      :danger="true"
+      @confirm="rotateKey"
+      @cancel="rotationTarget = null"
+    />
+    <BaseDialog
+      v-if="revealed"
+      :show="true"
+      :title="t('keys.saveSecret')"
+      :close-on-escape="false"
+      @close="revealed = null"
+    >
+      <p class="mb-3 text-sm text-gray-600 dark:text-dark-300">{{ t('keys.onlyOnce') }}</p>
+      <textarea
+        :value="revealed.key"
+        :aria-label="t('keys.saveSecret')"
+        readonly
+        spellcheck="false"
+        autocomplete="off"
+        class="input w-full resize-none break-all font-mono text-sm"
+        rows="3"
+        @focus="($event.target as HTMLTextAreaElement).select()"
+      />
+      <template #footer>
+        <button class="btn btn-secondary" @click="revealed = null">{{ t('keys.saved') }}</button>
+        <button class="btn btn-primary gap-2" @click="clipboardCopy(revealed.key, t('keys.copied'))">
+          <Icon name="clipboard" size="sm" />{{ t('keys.copyToClipboard') }}
+        </button>
+      </template>
+    </BaseDialog>
+
     <!-- Delete Confirmation Dialog -->
     <ConfirmDialog
       :show="showDeleteDialog"
@@ -1200,7 +1259,8 @@
                 isSelectedGroupOption(selectedKeyForGroup, option)
               "
             />
-            <SubscriptionQuotaSummary v-if="option.subscription" :subscription="option.subscription" />
+            <GroupChannelStatus v-if="monitorEnabled" :outcomes="outcomes[option.groupId]" :loading="statusLoading" :unavailable="statusUnavailable" />
+                <SubscriptionQuotaSummary v-if="option.subscription" :subscription="option.subscription" />
           </button>
           <!-- Empty state when search has no results -->
           <div v-if="filteredGroupOptions.length === 0" class="py-4 text-center text-sm text-gray-400 dark:text-gray-500">
@@ -1244,6 +1304,9 @@ import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
 import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
 import { formatDateTime } from '@/utils/format'
+import { useAuthStore } from '@/stores/auth'
+import GroupChannelStatus from '@/components/keys/GroupChannelStatus.vue'
+import { useGroupChannelStatus } from '@/composables/useGroupChannelStatus'
 import { maskApiKey } from '@/utils/maskApiKey'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass } from '@/utils/platformColors'
@@ -1450,8 +1513,45 @@ const ccsClientOptions = computed(() => selectingCodexTransport.value
     ] as const)
 const selectedKey = ref<ApiKey | null>(null)
 const copiedKeyId = ref<number | null>(null)
+const revealed = ref<ApiKey | null>(null)
+const rotationTarget = ref<ApiKey | null>(null)
+const rotating = ref(false)
+
+function showSecret(result: ApiKey) {
+  if (!result.secret_available) {
+    appStore.showError(t('keys.secretExpired'))
+    return
+  }
+  revealed.value = result
+}
+
+async function rotateKey() {
+  if (rotating.value || !rotationTarget.value) return
+  rotating.value = true
+  const id = rotationTarget.value.id
+  rotationTarget.value = null
+  try {
+    showSecret(await keysAPI.regenerate(id))
+    await loadApiKeys()
+  } catch {
+    appStore.showError(t('keys.failedToSave'))
+  } finally {
+    rotating.value = false
+  }
+}
+
 const groupSelectorKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(null)
+const authStore = useAuthStore()
+const monitorEnabled = computed(() => publicSettings.value?.channel_monitor_enabled !== false && publicSettings.value?.channel_monitor_mode === 'v2')
+const { outcomes, loading: statusLoading, unavailable: statusUnavailable } = useGroupChannelStatus({
+  enabled: monitorEnabled,
+  selectorOpen: computed(() => groupSelectorKeyId.value !== null || showCreateModal.value || showEditModal.value),
+  userId: computed(() => authStore.user?.id ?? null),
+  groupIds: computed(() => groups.value.map(group => group.id)),
+  visibleGroupIds: computed(() => apiKeys.value.flatMap(key => key.group_id ? [key.group_id] : []))
+})
+
 const dropdownRef = ref<HTMLElement | null>(null)
 const columnDropdownRef = ref<HTMLElement | null>(null)
 const dropdownPosition = ref<{ top?: number; bottom?: number; left: number } | null>(null)
@@ -1476,6 +1576,8 @@ const formData = ref({
   name: '',
   group_id: null as number | null,
   subscription_id: null as number | null,
+    fallback_group_id: null as number | null,
+    fallback_subscription_id: null as number | null,
   status: 'active' as 'active' | 'disabled',
   use_custom_key: false,
   custom_key: '',
@@ -1572,10 +1674,31 @@ const groupOptions = computed(() =>
   }))
 )
 
+const fallbackOptions = computed(() => {
+  const group = groups.value.find(group => group.id === formData.value.group_id)
+  return groupOptions.value.filter(option => group && group.platform !== 'composite' &&
+    option.platform === group.platform && group.id !== option.groupId)
+})
+
+const fallbackSelection = computed({
+  get: () => formData.value.fallback_subscription_id
+    ? `subscription:${formData.value.fallback_subscription_id}`
+    : formData.value.fallback_group_id ?? 0,
+  set: (value: string | number | boolean | null | undefined) => {
+    const option = fallbackOptions.value.find(entry => entry.value === value)
+    formData.value.fallback_group_id = option?.groupId ?? null
+    formData.value.fallback_subscription_id = option?.subscription?.id ?? null
+  }
+})
+
 const formSelection = computed({
   get: () => formData.value.subscription_id ? `subscription:${formData.value.subscription_id}` : formData.value.group_id,
   set: (value: string | number | boolean | null | undefined) => {
     const option = groupOptions.value.find((entry) => entry.value === value)
+    if (formData.value.group_id !== option?.groupId) {
+      formData.value.fallback_group_id = null
+      formData.value.fallback_subscription_id = null
+    }
     formData.value.group_id = option?.groupId ?? null
     formData.value.subscription_id = option?.subscription?.id ?? null
   }
@@ -1791,6 +1914,8 @@ const editKey = (key: ApiKey) => {
     name: key.name,
     group_id: key.group_id,
     subscription_id: key.subscription_id ?? null,
+    fallback_group_id: key.fallback_group_id ?? null,
+    fallback_subscription_id: key.fallback_subscription_id ?? null,
     status: key.status === 'active' ? 'active' : 'disabled',
     use_custom_key: false,
     custom_key: '',
@@ -1951,6 +2076,8 @@ const handleSubmit = async () => {
         name: formData.value.name,
         group_id: formData.value.group_id,
         subscription_id: formData.value.subscription_id,
+        fallback_group_id: formData.value.fallback_group_id ?? 0,
+        fallback_subscription_id: formData.value.fallback_subscription_id,
         ip_whitelist: ipWhitelist,
         ip_blacklist: ipBlacklist,
         quota: quota,
@@ -1966,7 +2093,7 @@ const handleSubmit = async () => {
       appStore.showSuccess(t('keys.keyUpdatedSuccess'))
     } else {
       const customKey = formData.value.use_custom_key ? formData.value.custom_key : undefined
-      await keysAPI.create(
+      const created = await keysAPI.create(
         formData.value.name,
         formData.value.group_id,
         customKey,
@@ -1975,9 +2102,11 @@ const handleSubmit = async () => {
         quota,
         expiresInDays,
         rateLimitData,
-        formData.value.subscription_id
+        formData.value.subscription_id,
+        formData.value.fallback_group_id,
+        formData.value.fallback_subscription_id
       )
-      appStore.showSuccess(t('keys.keyCreatedSuccess'))
+      showSecret(created)
       // Only advance tour if active, on submit step, and creation succeeded
       if (onboardingStore.isCurrentStep('[data-tour="key-form-submit"]')) {
         onboardingStore.nextStep(500)
@@ -2022,6 +2151,8 @@ const closeModals = () => {
     name: '',
     group_id: null,
     subscription_id: null,
+    fallback_group_id: null,
+    fallback_subscription_id: null,
     status: 'active',
     use_custom_key: false,
     custom_key: '',

@@ -66,6 +66,7 @@ type upstreamModelListFetchResult struct {
 	Models          []string
 	Body            []byte
 	GrokObservation *GrokCatalogObservation
+	SIWC            *siwcModelCatalog
 }
 
 type UpstreamModelSyncWarning struct {
@@ -272,7 +273,16 @@ func (s *AccountTestService) SyncUpstreamModelCatalog(ctx context.Context, accou
 			catalog.DiscoverySource = "upstream"
 		}
 	}
-	if len(body) > 0 {
+	var hidden map[string]bool
+	if fetched != nil && fetched.SIWC != nil && liveListAvailable {
+		hidden = fetched.SIWC.hidden
+		for id, raw := range fetched.SIWC.visible {
+			var capability upstreamModelCapabilityEntry
+			if json.Unmarshal(raw, &capability) == nil {
+				addUpstreamModelMetadata(catalog.Metadata, id, capability, raw)
+			}
+		}
+	} else if len(body) > 0 {
 		_, directMetadata, parseErr := extractUpstreamModelCatalog(body, account != nil && account.IsGrok())
 		if parseErr == nil {
 			catalog.Metadata = directMetadata
@@ -282,7 +292,15 @@ func (s *AccountTestService) SyncUpstreamModelCatalog(ctx context.Context, accou
 	// Capability enrichment also covers concrete model_mapping targets. Admins may
 	// whitelist models that the live /models list omitted; those still need registry
 	// metadata so Codex catalogs can advertise reasoning and modalities.
-	enrichIDs := dedupeAndSortModelIDs(append(append([]string{}, models...), configuredUpstreamModelsForCapabilitySync(account)...))
+	enrichIDs := append([]string{}, models...)
+	{
+		for _, id := range configuredUpstreamModelsForCapabilitySync(account) {
+			if !hidden[id] {
+				enrichIDs = append(enrichIDs, id)
+			}
+		}
+	}
+	enrichIDs = dedupeAndSortModelIDs(enrichIDs)
 	// Dedicated image/video generators are not Codex agent catalog entries and often
 	// omit context windows in public registries. Keep them out of completeness checks
 	// so they do not mask successful agent-model capability sync.
@@ -796,8 +814,9 @@ func (s *AccountTestService) fetchUpstreamModelList(ctx context.Context, account
 
 func (s *AccountTestService) fetchUpstreamModelListWithObservation(ctx context.Context, account *Account) (*upstreamModelListFetchResult, error) {
 	started := time.Now().UTC()
-	models, body, req, err := s.fetchUpstreamModelListRequest(ctx, account)
-	result := &upstreamModelListFetchResult{Models: models, Body: body}
+	result := &upstreamModelListFetchResult{}
+	models, body, req, err := s.fetchUpstreamModelListRequest(ctx, account, result)
+	result.Models, result.Body = models, body
 	if account != nil && account.IsGrok() {
 		observation := buildGrokCatalogObservation(account, req, started, models, err)
 		result.GrokObservation = &observation
@@ -805,7 +824,7 @@ func (s *AccountTestService) fetchUpstreamModelListWithObservation(ctx context.C
 	return result, err
 }
 
-func (s *AccountTestService) fetchUpstreamModelListRequest(ctx context.Context, account *Account) ([]string, []byte, *http.Request, error) {
+func (s *AccountTestService) fetchUpstreamModelListRequest(ctx context.Context, account *Account, result *upstreamModelListFetchResult) ([]string, []byte, *http.Request, error) {
 	if s == nil {
 		return nil, nil, nil, newUpstreamModelSyncConfigError("Account test service is not configured", nil)
 	}
@@ -838,6 +857,10 @@ func (s *AccountTestService) fetchUpstreamModelListRequest(ctx context.Context, 
 	}
 
 	extractModels := extractUpstreamModelIDs
+	if account.IsOpenAISIWC() {
+		result.SIWC = &siwcModelCatalog{}
+		extractModels = result.SIWC.parse
+	}
 	if account.IsGrok() {
 		extractModels = extractGrokUpstreamModelIDs
 	}
@@ -1293,6 +1316,18 @@ func (s *AccountTestService) buildOpenAIOAuthUpstreamModelsRequest(ctx context.C
 		)
 	}
 
+	if credentialAccount.IsOpenAISIWC() {
+		if credentialAccount.GetOpenAIAccessToken() == "" {
+			return nil, newUpstreamModelSyncConfigError("SIWC access token is unavailable; refresh the account and retry", nil)
+		}
+		req, err := http.NewRequestWithContext(WithHTTPUpstreamRedirectsDisabled(ctx), http.MethodGet, "https://api.openai.com/v1/models", nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Authorization", "Bearer "+credentialAccount.GetOpenAIAccessToken())
+		return req, nil
+	}
 	modelsURL, err := buildCodexModelsManifestURL(
 		chatgptCodexModelsURL,
 		false,
@@ -1560,17 +1595,21 @@ func extractUpstreamModelCatalog(body []byte, grok bool) ([]string, map[string]U
 			continue
 		}
 		models = append(models, modelID)
-		entry := upstreamMetadataFromCapabilityEntry(modelID, capability)
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &fields); err == nil {
-			entry.CodexToolCapabilities = make(map[string]json.RawMessage)
-			applyCodexToolCapabilities(entry.CodexToolCapabilities, fields, true)
-		}
-		if upstreamModelMetadataIsUseful(entry) {
-			metadata[modelID] = entry
-		}
+		addUpstreamModelMetadata(metadata, modelID, capability, raw)
 	}
 	return dedupeAndSortModelIDs(models), metadata, nil
+}
+
+func addUpstreamModelMetadata(metadata map[string]UpstreamModelMetadata, modelID string, capability upstreamModelCapabilityEntry, raw json.RawMessage) {
+	entry := upstreamMetadataFromCapabilityEntry(modelID, capability)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err == nil {
+		entry.CodexToolCapabilities = make(map[string]json.RawMessage)
+		applyCodexToolCapabilities(entry.CodexToolCapabilities, fields, true)
+	}
+	if upstreamModelMetadataIsUseful(entry) {
+		metadata[modelID] = entry
+	}
 }
 
 func extractUpstreamModelRawEntries(body []byte) ([]json.RawMessage, error) {
@@ -1808,6 +1847,64 @@ func extractUpstreamModelIDsWithSelector(body []byte, selectID func(upstreamMode
 	}
 
 	return dedupeAndSortModelIDs(models), nil
+}
+
+func extractSIWCModels(body []byte) ([]string, error) {
+	return new(siwcModelCatalog).parse(body)
+}
+
+// Keep the exact visible rows for capability sync. Generic extraction would
+// prefer an internal id over slug and could reintroduce hidden models.
+type siwcModelCatalog struct {
+	visible map[string]json.RawMessage
+	hidden  map[string]bool
+}
+
+func (c *siwcModelCatalog) parse(body []byte) ([]string, error) {
+	var result struct {
+		Data   []json.RawMessage `json:"data"`
+		Models []json.RawMessage `json:"models"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, err
+	}
+	// The public API uses data[].id without a visibility attribute. A plan
+	// manifest uses models[].slug and explicitly marks listed entries.
+	c.visible = make(map[string]json.RawMessage, len(result.Data)+len(result.Models))
+	c.hidden = make(map[string]bool)
+	for i, raw := range append(result.Data, result.Models...) {
+		var entry struct {
+			ID         string `json:"id"`
+			Slug       string `json:"slug"`
+			Visibility string `json:"visibility"`
+		}
+		if err := json.Unmarshal(raw, &entry); err != nil {
+			return nil, err
+		}
+		manifest := i >= len(result.Data)
+		id := strings.TrimSpace(entry.ID)
+		if manifest {
+			id = strings.TrimSpace(entry.Slug)
+		}
+		if id == "" {
+			continue
+		}
+		visibility := strings.TrimSpace(entry.Visibility)
+		if (manifest || visibility != "") && !strings.EqualFold(visibility, "list") {
+			c.hidden[id] = true
+			delete(c.visible, id)
+			continue
+		}
+		if !c.hidden[id] {
+			c.visible[id] = raw
+		}
+	}
+	ids := make([]string, 0, len(c.visible))
+	for id := range c.visible {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids, nil
 }
 
 func upstreamModelEntryID(entry upstreamModelEntry) string {

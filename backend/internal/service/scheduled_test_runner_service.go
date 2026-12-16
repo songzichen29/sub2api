@@ -20,9 +20,12 @@ type ScheduledTestRunnerService struct {
 	rateLimitSvc   *RateLimitService
 	cfg            *config.Config
 
-	cron      *cron.Cron
-	startOnce sync.Once
-	stopOnce  sync.Once
+	checks       *GroupCheckService
+	cancelChecks context.CancelFunc
+	checksDone   chan struct{}
+	cron         *cron.Cron
+	startOnce    sync.Once
+	stopOnce     sync.Once
 }
 
 // NewScheduledTestRunnerService creates a new runner.
@@ -62,6 +65,15 @@ func (s *ScheduledTestRunnerService) Start() {
 			return
 		}
 		s.cron = c
+		if s.checks != nil {
+			ctx, cancel := context.WithCancel(context.Background())
+			s.cancelChecks = cancel
+			s.checksDone = make(chan struct{})
+			go func() {
+				defer close(s.checksDone)
+				s.checks.Run(ctx)
+			}()
+		}
 		s.cron.Start()
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] started (tick=every minute)")
 	})
@@ -73,6 +85,10 @@ func (s *ScheduledTestRunnerService) Stop() {
 		return
 	}
 	s.stopOnce.Do(func() {
+		if s.cancelChecks != nil {
+			s.cancelChecks()
+			<-s.checksDone
+		}
 		if s.cron != nil {
 			ctx := s.cron.Stop()
 			select {
@@ -120,8 +136,17 @@ func (s *ScheduledTestRunnerService) runScheduled() {
 }
 
 func (s *ScheduledTestRunnerService) runOnePlan(ctx context.Context, plan *ScheduledTestPlan) {
-	result, err := s.accountTestSvc.RunTestBackground(ctx, plan.AccountID, plan.ModelID)
-	if err != nil {
+	var result *ScheduledTestResult
+	var err error
+	if s.checks != nil {
+		result, err = s.checks.runMeteredCheck(ctx, &GroupCheckResult{AccountID: plan.AccountID, Model: plan.ModelID}, "")
+		if err != nil {
+			result = &ScheduledTestResult{Status: "failed", ErrorMessage: err.Error(), StartedAt: time.Now(), FinishedAt: time.Now()}
+		}
+	} else {
+		result, err = s.accountTestSvc.RunTestBackground(ctx, plan.AccountID, plan.ModelID)
+	}
+	if err != nil && result == nil {
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] plan=%d RunTestBackground error: %v", plan.ID, err)
 		return
 	}

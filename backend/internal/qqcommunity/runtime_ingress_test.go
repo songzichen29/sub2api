@@ -123,7 +123,7 @@ func TestPrivateAccountQueryGrammarAndQueueIdentity(t *testing.T) {
 	c.RuntimeChat.PrivateUsers = []string{"789"}
 	e.MessageType = "private"
 	for text, want := range map[string]string{
-		"查下我的余额": "我的余额", "/今日用量": "今日用量", "抽奖次数": "抽奖次数",
+		"使用记录": "使用记录", "/使用记录": "使用记录", "/使用记录 其他人": "", "查下我的余额": "我的余额", "/今日用量": "今日用量", "抽奖次数": "抽奖次数",
 		"我现在有多少次抽奖次数": "抽奖次数", "我现在的余额是多少？": "我的余额",
 		"已经到我手上了，帮我查下我的抽奖次数": "抽奖次数", "图收到了，看看我目前的用量": "今日用量",
 		"签到": "", "转账 999 10": "", "查他的余额": "", "余额是什么": "",
@@ -285,5 +285,34 @@ func TestRuntimePrivateQueryRetainsExistingQueueCapacity(t *testing.T) {
 	mock.ExpectQuery("SELECT COUNT").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(200))
 	mock.ExpectRollback()
 	require.ErrorContains(t, s.enqueueRuntimePrivateQuery(context.Background(), c, data, ""), "队列已满")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestRuntimePrivateUsageHistoryBoundUserOnly(t *testing.T) {
+	s, mock, c, e := observationFixture(t)
+	c.RuntimeChat.Enabled, c.RuntimeChat.PrivateChatEnabled = true, true
+	c.RuntimeChat.PrivateUsers = []string{"789"}
+	c.CommandReplyFormat = "text"
+	e.MessageType = "private"
+	data := oneBotMessageEvent(e)
+	data.Content = "/使用记录"
+	raw, err := json.Marshal(data)
+	require.NoError(t, err)
+	j := Job{ID: "query", AppID: c.AppID, MemberID: "789", MessageID: "42", EventType: runtimePrivateQueryCreate, Payload: raw, PrivateReply: true, CreatedAt: time.Now()}
+	requests := bindingTestBot(t, s, c, map[string]interface{}{"message_id": 1234})
+	boundAt := time.Now().Add(-time.Hour)
+	mock.ExpectQuery("SELECT b.user_id,b.created_at").WithArgs(c.AppID, "789").WillReturnRows(sqlmock.NewRows([]string{"id", "at"}).AddRow(7, boundAt))
+	mock.ExpectQuery("SELECT created_at,model,actual_cost,input_tokens,output_tokens FROM usage_logs WHERE user_id=.*LIMIT 10").WithArgs(7).WillReturnRows(sqlmock.NewRows([]string{"created_at", "model", "actual_cost", "input", "output"}).AddRow(time.Date(2026, 12, 19, 16, 0, 0, 0, time.UTC), "test-model", "0.00000001", 10, 13))
+	expectObservationConfig(mock, c)
+	mock.ExpectQuery("SELECT EXISTS.*qqc_bindings").WithArgs(c.AppID, "789", int64(7), boundAt).WillReturnRows(sqlmock.NewRows([]string{"valid"}).AddRow(true))
+	mock.ExpectExec("UPDATE qqc_jobs SET result_text").WithArgs(j.ID, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+	require.NoError(t, s.runRuntimePrivateQuery(context.Background(), c, j))
+	req := bindingTestRequest(t, requests)
+	require.Equal(t, `"send_private_msg"`, string(req["action"]))
+	params := string(req["params"])
+	require.Contains(t, params, "12-20 00:00")
+	require.Contains(t, params, "0.00000001")
+	require.Contains(t, params, "test-model")
+	require.NotContains(t, params, "group_id")
 	require.NoError(t, mock.ExpectationsWereMet())
 }

@@ -1,9 +1,9 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <UsageStatsCards v-if="usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
+      <UsageStatsCards v-if="!errorsOnly && usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
 
-      <p v-else class="card p-4 text-sm text-gray-500" role="status">
+      <p v-else-if="!errorsOnly" class="card p-4 text-sm text-gray-500" role="status">
         {{ endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable') }}
       </p>
 
@@ -18,7 +18,7 @@
                 @change="onDateRangeChange"
               />
             </div>
-            <div class="ml-auto flex items-center gap-2">
+            <div v-if="!errorsOnly" class="ml-auto flex items-center gap-2">
               <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.granularity') }}:</span>
               <div class="w-28">
                 <Select v-model="granularity" :options="granularityOptions" @change="loadChartData" />
@@ -27,7 +27,7 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div v-if="!errorsOnly" class="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <ModelDistributionChart
             v-model:metric="modelDistributionMetric"
             :model-stats="requestedModelStats"
@@ -51,7 +51,7 @@
           />
         </div>
 
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div v-if="!errorsOnly" class="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <EndpointDistributionChart
             v-model:source="endpointDistributionSource"
             v-model:metric="endpointDistributionMetric"
@@ -165,6 +165,9 @@
                 </button>
               </div>
             </div>
+            <button v-if="activeTab !== 'errors'" type="button" class="btn btn-secondary" :disabled="exporting" @click="exportBilling">
+              {{ t('usage.billingCsv') }}
+            </button>
             <button v-if="activeTab !== 'errors'" type="button" @click="exportToCSV" :disabled="exporting" class="btn btn-primary">
               {{ exporting ? t('usage.exporting') : t('usage.exportCsv') }}
             </button>
@@ -172,7 +175,7 @@
         </div>
       </div>
 
-      <div v-if="errorViewEnabled" class="flex gap-2 border-b border-gray-200 dark:border-dark-700">
+      <div v-if="errorViewEnabled && !errorsOnly" class="flex gap-2 border-b border-gray-200 dark:border-dark-700">
         <button class="tab" :class="{ 'tab-active': activeTab === 'usage' }" @click="activeTab = 'usage'">
           {{ t('usage.tabs.usage') }}
         </button>
@@ -228,7 +231,8 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
-import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
+import type { BillingKey } from '@/api/usage'
+import { usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
@@ -246,7 +250,6 @@ import { formatReasoningEffort } from '@/utils/format'
 import { BILLING_MODE_IMAGE, getBillingModeLabel } from '@/utils/billingMode'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
 import type {
-  ApiKey,
   EndpointStat,
   Group,
   GroupStat,
@@ -360,7 +363,8 @@ const modelDistributionMetric = ref<DistributionMetric>('tokens')
 const groupDistributionMetric = ref<DistributionMetric>('tokens')
 const endpointDistributionMetric = ref<DistributionMetric>('tokens')
 const endpointDistributionSource = ref<EndpointSource>('inbound')
-const activeTab = ref<'usage' | 'errors'>('usage')
+const props = defineProps<{ errorsOnly?: boolean }>()
+const activeTab = ref<'usage' | 'errors'>(props.errorsOnly ? 'errors' : 'usage')
 const errorViewEnabled = computed(() => appStore.cachedPublicSettings?.allow_user_view_error_requests ?? false)
 
 const filters = ref<UsageQueryParams>({
@@ -412,7 +416,7 @@ const billingModeOptions = computed<SelectOption[]>(() => [
   { value: 'video', label: t('admin.usage.billingModeVideo') },
 ])
 
-const apiKeys = ref<ApiKey[]>([])
+const apiKeys = ref<BillingKey[]>([])
 const groups = ref<Group[]>([])
 const modelOptionValues = ref<string[]>([])
 
@@ -547,6 +551,7 @@ const refreshModelOptions = (models: ModelStat[]) => {
 }
 
 const applyFilters = () => {
+  if (props.errorsOnly) return applyErrorFilters()
   pagination.page = 1
   void loadLogs()
   void loadStats()
@@ -556,6 +561,7 @@ const applyFilters = () => {
 }
 
 const refreshData = () => {
+  if (props.errorsOnly) return void loadErrors()
   void loadLogs()
   void loadStats()
   void loadModelStats()
@@ -576,11 +582,10 @@ const resetFilters = () => {
     billing_mode: null,
   }
   granularity.value = getGranularityForRange(range.start, range.end)
-  applyFilters()
   if (activeTab.value === 'errors') {
     errorFilter.value = { model: '', category: '', api_key_id: null, status_code: null }
-    applyErrorFilters()
   }
+  applyFilters()
 }
 
 const onDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
@@ -674,6 +679,22 @@ const queryExportPage = async (params: UsageQueryParams) => {
       appStore.showInfo(t('usage.exportRateLimited', { seconds: waitSeconds }))
       await new Promise((resolve) => setTimeout(resolve, waitSeconds * 1000))
     }
+  }
+}
+
+const exportBilling = async () => {
+  exporting.value = true
+  try {
+    const blob = await usageAPI.exportBilling(buildUsageListParams(1, EXPORT_PAGE_SIZE))
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = 'billing.csv'
+    link.click()
+    URL.revokeObjectURL(link.href)
+  } catch {
+    appStore.showError(t('usage.exportFailed'))
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -866,10 +887,10 @@ const handleColumnClickOutside = (event: MouseEvent) => {
 }
 
 const loadApiKeys = async () => {
-  const firstPage = await keysAPI.list(1, 100)
+  const firstPage = await usageAPI.billingKeys(1, 100)
   const keys = [...firstPage.items]
   for (let page = 2; page <= firstPage.pages && keys.length > 0; page++) {
-    const response = await keysAPI.list(page, 100)
+    const response = await usageAPI.billingKeys(page, 100)
     if (response.items.length === 0) break
     keys.push(...response.items)
   }
@@ -880,9 +901,11 @@ const loadFilterOptions = async () => {
   try {
     const [keys, availableGroups] = await Promise.all([
       loadApiKeys(),
-      userGroupsAPI.getAvailable(),
+      props.errorsOnly ? [] : userGroupsAPI.getAvailable(),
     ])
-    apiKeys.value = keys
+    apiKeys.value = keys.map(key => key.deleted_at
+      ? { ...key, name: key.name + ' · ' + t('usage.deletedBillingKey') }
+      : key)
     groups.value = availableGroups
   } catch (error) {
     console.error('Failed to load usage filter options:', error)
@@ -953,6 +976,12 @@ const switchToErrors = () => {
   activeTab.value = 'errors'
   if (errorRows.value.length === 0) void loadErrors()
 }
+
+watch(() => props.errorsOnly, errorsOnly => {
+  activeTab.value = errorsOnly ? 'errors' : 'usage'
+  void loadFilterOptions()
+  refreshData()
+})
 
 onMounted(() => {
   loadSavedColumns()

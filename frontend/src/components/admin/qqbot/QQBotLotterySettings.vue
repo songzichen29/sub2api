@@ -77,7 +77,7 @@ import { useQQDraft } from './useQQDraft'
 import QQLotteryGroupsEditor from './QQLotteryGroupsEditor.vue'
 import QQTokenTiersEditor from './QQTokenTiersEditor.vue'
 import LotteryChanceBreakdown from '@/components/user/LotteryChanceBreakdown.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { qqbotAPI, type QQLotteryConfig, type QQLotteryState } from '@/api/qqcommunity'
 const { t } = useI18n()
@@ -158,8 +158,18 @@ async function lookup() {
   catch (e) { lookupError.value = message(e) }
   finally { lookingUp.value = false }
 }
-onMounted(async () => {
-  try { form.value = normalizeConfig(await qqbotAPI.lotteryConfig()) }
-  catch (e) { error.value = message(e) }
-})
+async function load() {
+  if (dirty.value) return
+  try {
+    const saved = normalizeConfig(await qqbotAPI.lotteryConfig())
+    if (dirty.value) return
+    form.value = saved
+    markSaved()
+    error.value = ''
+    notice.value = ''
+  } catch (e) { error.value = message(e) }
+}
+const templateRevision = inject<Ref<number>>('qqActivityTemplateRevision')
+if (templateRevision) watch(templateRevision, load)
+onMounted(load)
 </script>

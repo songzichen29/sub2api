@@ -68,6 +68,7 @@ func RegisterPaymentRoutes(v1 *gin.RouterGroup, paymentHandler *handler.PaymentH
 		authenticated.GET("/plans", paymentHandler.GetPlans)
 		authenticated.GET("/limits", paymentHandler.GetLimits)
 		authenticated.GET("/discount-rules", paymentHandler.GetDiscountRules)
+		authenticated.GET("/wallet", paymentHandler.Wallet)
 		authenticated.POST("/preview-price", paymentHandler.PreviewPrice)
 
 		invoiceHeaders := authenticated.Group("/invoice-headers")
@@ -188,6 +189,7 @@ func RegisterPaymentRoutes(v1 *gin.RouterGroup, paymentHandler *handler.PaymentH
 			coupons.POST("", adminPaymentHandler.CreateCoupon)
 			coupons.PUT("/:id", adminPaymentHandler.UpdateCoupon)
 			coupons.DELETE("/:id", adminPaymentHandler.DeleteCoupon)
+			coupons.POST("/:id/issue", adminPaymentHandler.IssueWallet)
 			coupons.GET("/:id/usages", adminPaymentHandler.ListCouponUsages)
 		}
 	}

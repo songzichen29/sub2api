@@ -91,6 +91,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		return nil, ErrCouponNotApplicable
 	}
 	couponPreviewAmount := 0.0
+	couponBonus := 0.0
 	if strings.TrimSpace(req.CouponCode) != "" && s.couponService != nil {
 		couponResult, err := s.couponService.Validate(ctx, CouponValidationRequest{
 			Code:      req.CouponCode,
@@ -100,6 +101,10 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		})
 		if err != nil {
 			return nil, err
+		}
+		if couponResult.Coupon != nil && couponResult.Coupon.Type == CouponTypeBonus {
+			couponBonus = couponResult.Coupon.Value
+			orderAmount = roundMoney(orderAmount + couponBonus)
 		}
 		couponPreviewAmount = couponResult.DiscountAmount
 		limitAmount = roundMoney(limitAmount - couponPreviewAmount)
@@ -135,7 +140,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if oauthResp != nil {
 		return oauthResp, nil
 	}
-	order, err := s.createOrderInTx(ctx, req, user, plan, cfg, orderAmount, limitAmount, discountResult.DiscountAmount, couponPreviewAmount, feeRate, payAmount, sel)
+	order, err := s.createOrderInTx(ctx, req, user, plan, cfg, orderAmount, limitAmount, discountResult.DiscountAmount, couponPreviewAmount, feeRate, payAmount, sel, couponBonus)
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +248,7 @@ func canRestartSubscriptionPeriod(now time.Time, sub *UserSubscription, group *G
 	return false
 }
 
-func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderRequest, user *User, plan *dbent.SubscriptionPlan, cfg *PaymentConfig, orderAmount, limitAmount, discountAmount, couponDiscountAmount, feeRate, payAmount float64, sel *payment.InstanceSelection) (*dbent.PaymentOrder, error) {
+func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderRequest, user *User, plan *dbent.SubscriptionPlan, cfg *PaymentConfig, orderAmount, limitAmount, discountAmount, couponDiscountAmount, feeRate, payAmount float64, sel *payment.InstanceSelection, previewBonus ...float64) (*dbent.PaymentOrder, error) {
 	tx, err := s.entClient.Tx(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin transaction: %w", err)
@@ -334,13 +339,21 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		if s.couponService == nil {
 			return nil, fmt.Errorf("coupon service not configured")
 		}
-		if _, err := s.couponService.ApplyInTx(dbent.NewTxContext(ctx, tx), CouponValidationRequest{
+		applied, err := s.couponService.ApplyInTx(dbent.NewTxContext(ctx, tx), CouponValidationRequest{
 			Code:      req.CouponCode,
 			UserID:    req.UserID,
 			Amount:    roundMoney(limitAmount + couponDiscountAmount),
 			OrderType: req.OrderType,
-		}, order.ID); err != nil {
+		}, order.ID)
+		if err != nil {
 			return nil, err
+		}
+		bonus := 0.0
+		if applied.Coupon != nil && applied.Coupon.Type == CouponTypeBonus {
+			bonus = applied.Coupon.Value
+		}
+		if applied.DiscountAmount != couponDiscountAmount || (len(previewBonus) > 0 && bonus != previewBonus[0]) {
+			return nil, ErrCouponInvalid
 		}
 	}
 	code := fmt.Sprintf("PAY-%d-%d", order.ID, time.Now().UnixNano()%100000)

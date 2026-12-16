@@ -20,6 +20,7 @@ const qualityMaxResponseBytes = 4 << 20
 const qualityMaxArtifactBytes = 256 << 10
 
 type qualityCompletionRequest struct {
+	Frames                                          []ScheduledTestReviewFrame
 	Model, Effort, ServiceTier, Instructions, Input string
 	Schema                                          json.RawMessage
 	MaxOutputTokens                                 int
@@ -109,9 +110,13 @@ func newQualityHTTPClient(local bool) *qualityHTTPClient {
 }
 
 func (c *qualityHTTPClient) Complete(ctx context.Context, credential qualityCredentials, in qualityCompletionRequest) (*qualityCompletion, error) {
+	content := []map[string]string{{"type": "input_text", "text": in.Input}}
+	for _, frame := range in.Frames {
+		content = append(content, map[string]string{"type": "input_image", "image_url": "data:image/png;base64," + frame.PNGBase64})
+	}
 	payload := map[string]any{
 		"model": in.Model, "stream": true, "store": false,
-		"input":             []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "input_text", "text": in.Input}}}},
+		"input":             []any{map[string]any{"role": "user", "content": content}},
 		"max_output_tokens": in.MaxOutputTokens,
 	}
 	if in.Instructions != "" {

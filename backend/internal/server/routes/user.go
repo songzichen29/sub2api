@@ -98,6 +98,7 @@ func RegisterUserRoutes(
 			keys.GET("", h.APIKey.List)
 			keys.GET("/:id", h.APIKey.GetByID)
 			keys.POST("", h.APIKey.Create)
+			keys.POST("/:id/regenerate", panelRateLimiter.Heavy(), h.APIKey.Regenerate)
 			keys.PUT("/:id", h.APIKey.Update)
 			keys.DELETE("/:id", h.APIKey.Delete)
 		}
@@ -120,6 +121,10 @@ func RegisterUserRoutes(
 		usage.Use(panelRateLimiter.Heavy())
 		{
 			usage.GET("", h.Usage.List)
+			usage.GET("/keys", h.Usage.BillingKeys)
+			usage.GET("/sync", panelRateLimiter.Heavy(), h.Usage.Sync)
+			usage.GET("/export", panelRateLimiter.Heavy(), h.Usage.ExportCSV)
+			usage.GET("/retention", h.Usage.Retention)
 			usage.GET("/errors", h.Usage.ListErrors)
 			usage.GET("/errors/:id", h.Usage.GetErrorDetail)
 			usage.GET("/:id", h.Usage.GetByID)

@@ -2,6 +2,15 @@ package service
 
 import "testing"
 
+func TestDeepseekProfitControl(t *testing.T) {
+	if err := ValidateProfitControlConfig(PlatformDeepseek, true, .30, .05); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateProfitControlConfig(PlatformDeepseek, true, .75, .25); err == nil {
+		t.Fatal("毛利率和安全缓冲之和必须小于 100%")
+	}
+}
+
 // TestNormalizeGroupPlatformDefaultsToAnthropic 钉死创建分组时省略 platform 的
 // 归一化结果：handler 的利润控制预校验与 CreateGroup 落库共用这个函数，
 // 两边一旦漂移，「省略 platform + profit_control_enabled=true」的创建请求

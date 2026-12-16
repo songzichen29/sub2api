@@ -808,3 +808,18 @@ func enrichPaymentOrderForResponse(ctx context.Context, paymentService *service.
 func isWeChatBrowser(c *gin.Context) bool {
 	return strings.Contains(strings.ToLower(c.GetHeader("User-Agent")), "micromessenger")
 }
+
+func (h *PaymentHandler) Wallet(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "Login required")
+		return
+	}
+	rows, err := h.paymentService.ListWallet(c.Request.Context(), subject.UserID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	response.Success(c, rows)
+}

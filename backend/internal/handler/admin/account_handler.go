@@ -1542,6 +1542,10 @@ func (h *AccountHandler) refreshSingleAccount(ctx context.Context, account *serv
 			"cannot refresh spark shadow account; its credentials are managed by the parent account")
 	}
 
+	if account.IsOpenAISIWC() {
+		updated, err := h.openaiOAuthService.RefreshSIWCAccount(ctx, account)
+		return updated, "", err
+	}
 	var newCredentials map[string]any
 
 	if account.IsOpenAI() {
@@ -3633,4 +3637,22 @@ func sanitizeExtraBaseRPM(extra map[string]any) {
 		v = 10000
 	}
 	extra["base_rpm"] = v
+}
+
+func (h *AccountHandler) ProxyPoolUsage(c *gin.Context) {
+	id, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	account, err := h.adminService.GetAccount(c.Request.Context(), id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	usage, err := h.concurrencyService.ProxyPoolUsage(c.Request.Context(), account)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, usage)
 }

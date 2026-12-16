@@ -224,7 +224,7 @@ export interface DiscountRule {
 
 export interface CouponInfo {
   code: string
-  type: 'fixed' | 'percent'
+  type: 'fixed' | 'percent' | 'bonus'
   value: number
   discount_amount: number
 }

@@ -12,6 +12,8 @@ import (
 
 // AdminService interface defines admin management operations
 type AdminService interface {
+	ListAccountPlatformCounts(context.Context) ([]PlatformCount, error)
+	ListGroupPlatformCounts(context.Context) ([]PlatformCount, error)
 	// User management
 	ListUsers(ctx context.Context, page, pageSize int, filters UserListFilters, sortBy, sortOrder string) ([]User, int64, error)
 	GetUser(ctx context.Context, id int64) (*User, error)
@@ -323,6 +325,7 @@ type CreateGroupInput struct {
 	ForceOpenAIFast             bool
 	ForceOpenAIUltrafast        bool
 	FreeOpenAIFast              bool
+	FreeOpenAIUltrafast         bool
 	DefaultMappedModel          string
 	RequireOAuthOnly            bool
 	RequirePrivacySet           bool
@@ -412,6 +415,7 @@ type UpdateGroupInput struct {
 	ForceOpenAIFast             *bool
 	ForceOpenAIUltrafast        *bool
 	FreeOpenAIFast              *bool
+	FreeOpenAIUltrafast         *bool
 	DefaultMappedModel          *string
 	RequireOAuthOnly            *bool
 	RequirePrivacySet           *bool

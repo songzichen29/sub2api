@@ -108,6 +108,11 @@ func grantActivityReward(ctx context.Context, tx *transaction, c Config, j Job, 
 	if err != nil || claimed {
 		return false, err
 	}
+	if reward.Type == "balance" {
+		if err := checkRewardBudget(ctx, tx, c, reward.Amount, at); err != nil {
+			return false, err
+		}
+	}
 	status := "fulfilled"
 	if reward.Type == "physical" || reward.Type == "other" {
 		status = "pending"

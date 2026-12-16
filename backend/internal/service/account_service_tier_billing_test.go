@@ -214,7 +214,7 @@ func (r *serviceTierExtraRepoStub) ListShadowsByParent(_ context.Context, _ int6
 	return nil, nil
 }
 
-func (r *serviceTierExtraRepoStub) ListWithFilters(_ context.Context, _ pagination.PaginationParams, _, _, _, _ string, _ int64, _ string) ([]Account, *pagination.PaginationResult, error) {
+func (r *serviceTierExtraRepoStub) ListWithFilters(_ context.Context, _ pagination.PaginationParams, _, _, _, _ string, _ int64, _ string, _ []string) ([]Account, *pagination.PaginationResult, error) {
 	items := make([]Account, 0, len(r.accounts))
 	for _, acc := range r.accounts {
 		if acc != nil {

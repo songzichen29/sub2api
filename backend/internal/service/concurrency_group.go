@@ -34,7 +34,7 @@ func (s *ConcurrencyService) acquireUserGroupSlot(ctx context.Context, userID, g
 		return &AcquireResult{}, nil
 	}
 	var once sync.Once
-	return &AcquireResult{Acquired: true, ReleaseFunc: func() {
+	return s.bindFallbackConcurrency(ctx, &AcquireResult{Acquired: true, ReleaseFunc: func() {
 		once.Do(func() {
 			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -42,7 +42,7 @@ func (s *ConcurrencyService) acquireUserGroupSlot(ctx context.Context, userID, g
 				logger.LegacyPrintf("service.concurrency", "release group slot user=%d group=%d failed: %v", userID, groupID, err)
 			}
 		})
-	}}, nil
+	}}, userID, groupID, userMax, requestID), nil
 }
 
 // LiveUserGroupConcurrencyCache transfers the short request's occupancy to a

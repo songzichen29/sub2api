@@ -15,7 +15,9 @@ test('shared bridge context, confirmed memory, restart recovery, configuration c
     model: 'test', model_base_url: 'https://example.invalid/v1', model_api_key: 'test-key', persona: 'persona1',
     total_daily_chat_limit: 500, daily_chat_limit: 100, cooldown_seconds: 0, context_window_tokens: 8192, max_output_tokens: 128,
     ambient_daily_calls: 500, ambient_daily_replies: 100, ambient_hourly_replies: 100, ambient_media_daily_calls: 100 };
-  const config = { snapshot: () => c, policy: () => ({ ...c, model_api_key: undefined }) };
+  const feedback = [];
+  const config = { snapshot: () => c, policy: () => ({ ...c, model_api_key: undefined }),
+    checkEvent: async () => ({allowed:true}), reportQuality: async item => feedback.push(item) };
   const calls = [], modelBlocks = [], resumed = []; let n = 0, started = 0;
   const makeHarness = async () => ({ start: async () => { started++; }, close: async () => {},
     session: () => ({ id: 'session-' + ++n, run: async blocks => { calls.push(JSON.parse(blocks[0].text)); modelBlocks.push(blocks); return { finalResponse: '回答' + n }; } }),
@@ -39,6 +41,17 @@ test('shared bridge context, confirmed memory, restart recovery, configuration c
   await post('/delivery/finish', { id: first.body.id, status: 'sent', message_ids: ['-101'] });
   await post('/delivery/finish', { id: first.body.id, status: 'sent', message_ids: ['-101'] });
   assert.equal(store.history('123:group:456').filter(r => r.role === 'assistant').length, 1);
+  const vote = { post_type:'message', self_id:123, message_type:'group', group_id:456, user_id:789,
+    message:[{type:'reply',data:{id:'-101'}},{type:'text',data:{text:'答非所问'}}] };
+  assert.equal((await post('/ingress',{phase:'route',event:{...vote,group_id:999}})).body.allowed,true);
+  assert.equal((await post('/ingress',{phase:'route',event:vote})).body.reason,'feedback_recorded');
+  assert.equal(feedback.length,1);
+  assert.equal(feedback[0].question,input.text);
+  assert.equal(feedback[0].answer, first.body.text);
+  assert.equal(feedback[0].voter.length,64);
+  const review=await bridge.review({id:1,group_id:'456',question:'我的余额',test_answer:true},c);
+  assert.equal(review.actual,'business');
+  assert.equal(calls.length,1);
   await bridge.close(); await start();
   await post('/turn', { ...input, sender: '888', message_id: '4', text: '我带什么' });
   assert.equal(resumed[0], first.body.session);
@@ -59,6 +72,16 @@ test('shared bridge context, confirmed memory, restart recovery, configuration c
   assert.match(calls.at(-1).attachments.note, /图片内容没有成功传递给模型/u);
   assert.equal(modelBlocks.at(-1).filter(block => block.type === 'image').length, 0);
   assert.equal((await post('/turn', { ...input, chat: '999', message_id: '6' })).status, 400);
+  const beforeReview = store.history('123:group:456');
+  const task = { id:2, run:'run1', group_id:'456', question:'如何规划周末活动？' };
+  const previousCalls = calls.length;
+  assert.equal((await bridge.review(task, c)).actual, 'chat');
+  assert.equal(calls.length, previousCalls);
+  const result = await bridge.review({...task, test_answer:true}, c);
+  assert.equal(result.actual, 'chat');
+  assert.match(result.answer, /^回答/);
+  assert.deepEqual(calls.at(-1), {text:task.question});
+  assert.deepEqual(store.history('123:group:456'), beforeReview);
   c.enabled = false;
   assert.equal((await post('/turn', { ...input, message_id: '7' })).status, 400);
 });

@@ -1,0 +1,1 @@
+ALTER TABLE `groups` ADD COLUMN free_openai_ultrafast BOOLEAN NOT NULL DEFAULT FALSE;

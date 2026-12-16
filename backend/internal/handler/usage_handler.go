@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -46,11 +47,22 @@ type userGroupStat struct {
 
 // UsageHandler handles usage-related requests
 type UsageHandler struct {
+	billing        service.CustomerUsageRepository
+	cursorKey      []byte
+	exportSlots    chan struct{}
 	usageService   *service.UsageService
 	apiKeyService  *service.APIKeyService
 	opsService     *service.OpsService
 	settingService *service.SettingService
 	channelService *service.ChannelService
+}
+
+func ProvideUsageHandler(usage *service.UsageService, keys *service.APIKeyService, ops *service.OpsService, settings *service.SettingService, channels *service.ChannelService, billing service.CustomerUsageRepository, cfg *config.Config) *UsageHandler {
+	h := NewUsageHandler(usage, keys, ops, settings, channels)
+	h.billing = billing
+	h.cursorKey = []byte(cfg.JWT.Secret)
+	h.exportSlots = make(chan struct{}, 2)
+	return h
 }
 
 // NewUsageHandler creates a new UsageHandler
@@ -118,17 +130,7 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 			response.BadRequest(c, "Invalid api_key_id")
 			return nil, false
 		}
-		if h.apiKeyService == nil {
-			response.InternalError(c, "API key service not available")
-			return nil, false
-		}
-		apiKey, err := h.apiKeyService.GetByID(c.Request.Context(), id)
-		if err != nil {
-			response.ErrorFrom(c, err)
-			return nil, false
-		}
-		if apiKey.UserID != subject.UserID {
-			response.Forbidden(c, "Not authorized to access this API key's usage records")
+		if !h.checkBillingKey(c, subject.UserID, id) {
 			return nil, false
 		}
 		apiKeyID = id
@@ -447,6 +449,14 @@ func (h *UsageHandler) GetByID(c *gin.Context) {
 		return
 	}
 
+	key, err := h.billing.Key(c.Request.Context(), subject.UserID, record.APIKeyID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	if key != nil {
+		record.APIKey = &service.APIKey{ID: key.ID, UserID: subject.UserID, Name: key.Name, Status: key.Status}
+	}
 	response.Success(c, &h.userUsageLogs(c, []service.UsageLog{*record})[0])
 }
 

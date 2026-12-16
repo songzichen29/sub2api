@@ -95,6 +95,16 @@ func SubscriptionID(v int64) predicate.APIKey {
 	return predicate.APIKey(sql.FieldEQ(FieldSubscriptionID, v))
 }
 
+// FallbackGroupID applies equality check predicate on the "fallback_group_id" field. It's identical to FallbackGroupIDEQ.
+func FallbackGroupID(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldEQ(FieldFallbackGroupID, v))
+}
+
+// FallbackSubscriptionID applies equality check predicate on the "fallback_subscription_id" field. It's identical to FallbackSubscriptionIDEQ.
+func FallbackSubscriptionID(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldEQ(FieldFallbackSubscriptionID, v))
+}
+
 // Status applies equality check predicate on the "status" field. It's identical to StatusEQ.
 func Status(v string) predicate.APIKey {
 	return predicate.APIKey(sql.FieldEQ(FieldStatus, v))
@@ -523,6 +533,106 @@ func SubscriptionIDIsNil() predicate.APIKey {
 // SubscriptionIDNotNil applies the NotNil predicate on the "subscription_id" field.
 func SubscriptionIDNotNil() predicate.APIKey {
 	return predicate.APIKey(sql.FieldNotNull(FieldSubscriptionID))
+}
+
+// FallbackGroupIDEQ applies the EQ predicate on the "fallback_group_id" field.
+func FallbackGroupIDEQ(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldEQ(FieldFallbackGroupID, v))
+}
+
+// FallbackGroupIDNEQ applies the NEQ predicate on the "fallback_group_id" field.
+func FallbackGroupIDNEQ(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldNEQ(FieldFallbackGroupID, v))
+}
+
+// FallbackGroupIDIn applies the In predicate on the "fallback_group_id" field.
+func FallbackGroupIDIn(vs ...int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldIn(FieldFallbackGroupID, vs...))
+}
+
+// FallbackGroupIDNotIn applies the NotIn predicate on the "fallback_group_id" field.
+func FallbackGroupIDNotIn(vs ...int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldNotIn(FieldFallbackGroupID, vs...))
+}
+
+// FallbackGroupIDGT applies the GT predicate on the "fallback_group_id" field.
+func FallbackGroupIDGT(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldGT(FieldFallbackGroupID, v))
+}
+
+// FallbackGroupIDGTE applies the GTE predicate on the "fallback_group_id" field.
+func FallbackGroupIDGTE(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldGTE(FieldFallbackGroupID, v))
+}
+
+// FallbackGroupIDLT applies the LT predicate on the "fallback_group_id" field.
+func FallbackGroupIDLT(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldLT(FieldFallbackGroupID, v))
+}
+
+// FallbackGroupIDLTE applies the LTE predicate on the "fallback_group_id" field.
+func FallbackGroupIDLTE(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldLTE(FieldFallbackGroupID, v))
+}
+
+// FallbackGroupIDIsNil applies the IsNil predicate on the "fallback_group_id" field.
+func FallbackGroupIDIsNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldIsNull(FieldFallbackGroupID))
+}
+
+// FallbackGroupIDNotNil applies the NotNil predicate on the "fallback_group_id" field.
+func FallbackGroupIDNotNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldNotNull(FieldFallbackGroupID))
+}
+
+// FallbackSubscriptionIDEQ applies the EQ predicate on the "fallback_subscription_id" field.
+func FallbackSubscriptionIDEQ(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldEQ(FieldFallbackSubscriptionID, v))
+}
+
+// FallbackSubscriptionIDNEQ applies the NEQ predicate on the "fallback_subscription_id" field.
+func FallbackSubscriptionIDNEQ(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldNEQ(FieldFallbackSubscriptionID, v))
+}
+
+// FallbackSubscriptionIDIn applies the In predicate on the "fallback_subscription_id" field.
+func FallbackSubscriptionIDIn(vs ...int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldIn(FieldFallbackSubscriptionID, vs...))
+}
+
+// FallbackSubscriptionIDNotIn applies the NotIn predicate on the "fallback_subscription_id" field.
+func FallbackSubscriptionIDNotIn(vs ...int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldNotIn(FieldFallbackSubscriptionID, vs...))
+}
+
+// FallbackSubscriptionIDGT applies the GT predicate on the "fallback_subscription_id" field.
+func FallbackSubscriptionIDGT(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldGT(FieldFallbackSubscriptionID, v))
+}
+
+// FallbackSubscriptionIDGTE applies the GTE predicate on the "fallback_subscription_id" field.
+func FallbackSubscriptionIDGTE(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldGTE(FieldFallbackSubscriptionID, v))
+}
+
+// FallbackSubscriptionIDLT applies the LT predicate on the "fallback_subscription_id" field.
+func FallbackSubscriptionIDLT(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldLT(FieldFallbackSubscriptionID, v))
+}
+
+// FallbackSubscriptionIDLTE applies the LTE predicate on the "fallback_subscription_id" field.
+func FallbackSubscriptionIDLTE(v int64) predicate.APIKey {
+	return predicate.APIKey(sql.FieldLTE(FieldFallbackSubscriptionID, v))
+}
+
+// FallbackSubscriptionIDIsNil applies the IsNil predicate on the "fallback_subscription_id" field.
+func FallbackSubscriptionIDIsNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldIsNull(FieldFallbackSubscriptionID))
+}
+
+// FallbackSubscriptionIDNotNil applies the NotNil predicate on the "fallback_subscription_id" field.
+func FallbackSubscriptionIDNotNil() predicate.APIKey {
+	return predicate.APIKey(sql.FieldNotNull(FieldFallbackSubscriptionID))
 }
 
 // StatusEQ applies the EQ predicate on the "status" field.

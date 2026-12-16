@@ -65,6 +65,7 @@ func (s *Service) Start() {
 	s.startPriceMonitor(ctx)
 	s.startHealthMonitor(ctx)
 	s.startGrowthMonitor(ctx)
+	s.startRankingMonitor(ctx)
 	s.startNapCatRecovery(ctx)
 	for i := 0; i < 2; i++ {
 		lane := "business"
@@ -178,7 +179,7 @@ func (s *Service) runOneLane(parent context.Context, lane string) {
 		return
 	}
 	if j.EventType == rankingNotificationEvent {
-		s.finish(j, "cancelled", "排行榜功能已移除")
+		s.deliverRankingNotification(ctx, c, j)
 		return
 	}
 	if j.EventType == runtimePrivateQueryCreate {
@@ -593,6 +594,9 @@ func (s *Service) message(ctx context.Context, c Config, j *Job, e Event) error 
 		text, err = s.growthTasks(ctx, c, *j)
 		if err != nil {
 			text = "成长任务查询失败，请稍后重试。"
+			if errors.Is(err, ErrRewardBudget) {
+				text = err.Error()
+			}
 		}
 		return s.sendCommandPage(ctx, c, *j, cmd, text, arg)
 	case "抽奖":
@@ -608,6 +612,9 @@ func (s *Service) message(ctx context.Context, c Config, j *Job, e Event) error 
 		}
 		if err != nil {
 			text = "抽奖处理异常，请发送 抽奖次数 查询剩余次数。"
+			if errors.Is(err, ErrRewardBudget) {
+				text = err.Error()
+			}
 		}
 	case "抽奖次数", "我的抽奖", "抽奖活动":
 		var err error
@@ -619,7 +626,14 @@ func (s *Service) message(ctx context.Context, c Config, j *Job, e Event) error 
 			return s.sendCommandPage(ctx, c, *j, cmd, text, arg)
 		}
 	case "今日排行榜", "今日排行版":
-		text = "排行榜功能已移除。"
+		if c.groupPolicy(j.GroupID).DisableActivities {
+			text = "当前群未开启活动。"
+			break
+		}
+		text, err = s.todayRankings(ctx, c, time.Now())
+		if err != nil {
+			return err
+		}
 	case "渠道状态":
 		return s.sendChannelStatus(ctx, c, *j, arg)
 	case "绑定":
@@ -643,6 +657,9 @@ func (s *Service) message(ctx context.Context, c Config, j *Job, e Event) error 
 		text, err = s.checkinWithBalance(ctx, c, *j)
 		if err != nil {
 			text = "签到失败，请稍后重试。"
+			if errors.Is(err, ErrRewardBudget) {
+				text = err.Error()
+			}
 		}
 	case "转账":
 		if arg == "" {

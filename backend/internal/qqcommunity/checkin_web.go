@@ -13,7 +13,7 @@ var (
 	ErrCheckinMonth       = errors.New("签到月份不正确")
 	ErrCheckinClosed      = errors.New("签到活动暂未开放")
 	ErrCheckinAccount     = errors.New("账户不可用")
-	ErrCheckinEligibility = errors.New("尚未满足签到充值门槛")
+	ErrCheckinEligibility = errors.New("尚未满足签到参与条件")
 )
 
 var checkinZone = time.FixedZone("Asia/Shanghai", 8*60*60)
@@ -30,25 +30,27 @@ type CheckinBonus struct {
 }
 
 type UserCheckin struct {
-	Today          string        `json:"today"`
-	Month          string        `json:"month"`
-	ServerTime     time.Time     `json:"server_time"`
-	NextResetAt    time.Time     `json:"next_reset_at"`
-	Enabled        bool          `json:"enabled"`
-	Eligible       bool          `json:"eligible"`
-	CheckedIn      bool          `json:"checked_in"`
-	CanCheckin     bool          `json:"can_checkin"`
-	TodayAmount    float64       `json:"today_amount"`
-	TodaySource    string        `json:"today_source"`
-	MinAmount      float64       `json:"min_amount"`
-	MaxAmount      float64       `json:"max_amount"`
-	TotalDays      int           `json:"total_days"`
-	StreakDays     int           `json:"streak_days"`
-	TotalAmount    float64       `json:"total_amount"`
-	StreakInterval int           `json:"streak_interval"`
-	StreakReward   *GrowthReward `json:"streak_reward"`
-	TodayBonus     *CheckinBonus `json:"today_bonus"`
-	Days           []CheckinDay  `json:"days"`
+	EligibilityRule string        `json:"eligibility_rule,omitempty"`
+	CountingRule    string        `json:"counting_rule,omitempty"`
+	Today           string        `json:"today"`
+	Month           string        `json:"month"`
+	ServerTime      time.Time     `json:"server_time"`
+	NextResetAt     time.Time     `json:"next_reset_at"`
+	Enabled         bool          `json:"enabled"`
+	Eligible        bool          `json:"eligible"`
+	CheckedIn       bool          `json:"checked_in"`
+	CanCheckin      bool          `json:"can_checkin"`
+	TodayAmount     float64       `json:"today_amount"`
+	TodaySource     string        `json:"today_source"`
+	MinAmount       float64       `json:"min_amount"`
+	MaxAmount       float64       `json:"max_amount"`
+	TotalDays       int           `json:"total_days"`
+	StreakDays      int           `json:"streak_days"`
+	TotalAmount     float64       `json:"total_amount"`
+	StreakInterval  int           `json:"streak_interval"`
+	StreakReward    *GrowthReward `json:"streak_reward"`
+	TodayBonus      *CheckinBonus `json:"today_bonus"`
+	Days            []CheckinDay  `json:"days"`
 	RechargeRequirement
 }
 
@@ -99,13 +101,15 @@ func (s *Service) UserCheckin(ctx context.Context, uid int64, month string) (Use
 	out.NextResetAt = today.AddDate(0, 0, 1)
 	out.Enabled, out.MinAmount, out.MaxAmount = cfg.Enabled, cfg.MinAmount, cfg.MaxAmount
 	out.RechargeRequirement = cfg.RechargeRequirement
-	out.Eligible = true
-	if cfg.RechargeRequirement.enabled() {
-		eligibility, e := cfg.eligibility(ctx, tx, uid, false)
-		if e != nil {
-			return out, e
-		}
-		out.Eligible = cfg.satisfied(eligibility)
+	out.Eligible, _, err = cfg.checkEligibility(ctx, tx, uid, at, false)
+	if err != nil {
+		return out, err
+	}
+	if cfg.Eligibility != nil {
+		out.EligibilityRule = cfg.describe()
+	}
+	if cfg.CountingEligibility != nil && len(cfg.CountingEligibility.Groups) > 0 {
+		out.CountingRule = cfg.countingDescription()
 	}
 	record, err := readCheckinDay(ctx, tx, uid, out.Today)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -247,14 +251,16 @@ func (s *Service) claimUserCheckin(ctx context.Context, uid int64, requestedDay 
 	if !cfg.Enabled {
 		return out, ErrCheckinClosed
 	}
-	if cfg.RechargeRequirement.enabled() {
-		eligibility, e := cfg.eligibility(ctx, tx, uid, true)
-		if e != nil {
-			return out, e
-		}
-		if !cfg.satisfied(eligibility) {
-			return out, ErrCheckinEligibility
-		}
+	eligible, _, err := cfg.checkEligibility(ctx, tx, uid, at, true)
+	if err != nil {
+		return out, err
+	}
+	if !eligible {
+		return out, ErrCheckinEligibility
+	}
+	counted, _, err := cfg.checkCountingEligibility(ctx, tx, uid, at, true)
+	if err != nil {
+		return out, err
 	}
 	amount, err := randomCheckinAmount(cfg)
 	if err != nil {
@@ -262,7 +268,7 @@ func (s *Service) claimUserCheckin(ctx context.Context, uid int64, requestedDay 
 	}
 	key := fmt.Sprintf("checkin:%d:%s", uid, requestedDay)
 	var rewardID int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO qqc_rewards(reward_key,app_id,group_id,member_id,user_id,kind,amount,created_at) VALUES($1,'website','','',$2,'checkin',$3,$4) ON CONFLICT(reward_key) DO NOTHING RETURNING id`, key, uid, amount, at).Scan(&rewardID)
+	err = tx.QueryRowContext(ctx, `INSERT INTO qqc_rewards(reward_key,app_id,group_id,member_id,user_id,kind,amount,created_at,counts_for_streak) VALUES($1,'website','','',$2,'checkin',$3,$4,$5) ON CONFLICT(reward_key) DO NOTHING RETURNING id`, key, uid, amount, at, counted).Scan(&rewardID)
 	if err != nil {
 		return out, err
 	}
@@ -283,8 +289,10 @@ func (s *Service) claimUserCheckin(ctx context.Context, uid int64, requestedDay 
 		}
 	}
 	// Keep ancillary rewards in the existing admin fulfillment namespace.
-	if _, _, err = grantStreak(ctx, tx, c, Job{}, uid, at, cfg.streakReward(), cfg.streakDays()); err != nil {
-		return out, err
+	if counted {
+		if _, _, err = grantStreak(ctx, tx, c, Job{}, uid, at, cfg.streakReward(), cfg.streakDays()); err != nil {
+			return out, err
+		}
 	}
 	var bound bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM qqc_bindings WHERE app_id=$1 AND user_id=$2)`, c.AppID, uid).Scan(&bound)

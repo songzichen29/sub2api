@@ -92,12 +92,13 @@ func (s *Service) PreviewActivities(ctx context.Context, uid int64) (ActivityPre
 		return out, err
 	}
 	lottery.Prizes, _ = lotteryPoolForTokens(lottery, tokens)
-	eligible, err := checkin.eligibility(ctx, tx, uid, false)
+	at := time.Now()
+	eligible, _, err := checkin.checkEligibility(ctx, tx, uid, at, false)
 	if err != nil {
 		return out, err
 	}
 	out.CheckinRule = checkin.describe()
-	out.CheckinEligible = checkin.Enabled && checkin.satisfied(eligible)
+	out.CheckinEligible = checkin.Enabled && eligible
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM qqc_rewards WHERE user_id=$1 AND kind='checkin' AND (created_at AT TIME ZONE 'Asia/Shanghai')::date=$2::date)`, uid, day(time.Now())).Scan(&out.CheckinDone)
 	if err != nil {
 		return out, err
@@ -118,14 +119,23 @@ func (s *Service) PreviewActivities(ctx context.Context, uid int64) (ActivityPre
 	if err != nil {
 		return out, err
 	}
-	progress := growthProgress{total: total, streak: streak, recharge: eligible.Total}
+	recharge, err := rechargeSum(ctx, tx, uid, nil, false)
+	if err != nil {
+		return out, err
+	}
+	progress := growthProgress{total: total, streak: streak, recharge: recharge}
 	err = tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(COALESCE(input_tokens,0)::numeric+COALESCE(output_tokens,0)::numeric+COALESCE(cache_creation_tokens,0)::numeric+COALESCE(cache_read_tokens,0)::numeric),0),COALESCE(SUM(actual_cost),0) FROM usage_logs WHERE user_id=$1`, uid).Scan(&progress.usage, &progress.tokens, &progress.spent)
 	if err != nil {
 		return out, err
 	}
-	for _, task := range checkin.Growth.tasks() {
-		ok, description := progress.task(task)
-		snapshot, status, e := activityRewardSnapshot(ctx, tx, fmt.Sprintf("qq-growth:%d:%s", uid, task.ID))
+	tasks := checkin.Growth.tasks()
+	values, err := taskProgress(ctx, tx, uid, tasks, progress, at, false)
+	if err != nil {
+		return out, err
+	}
+	for i, task := range tasks {
+		ok, description := values[i].task(task)
+		snapshot, status, e := activityRewardSnapshot(ctx, tx, task.rewardKey(uid, at))
 		if e != nil {
 			return out, e
 		}
@@ -133,7 +143,7 @@ func (s *Service) PreviewActivities(ctx context.Context, uid int64) (ActivityPre
 		if status != "" {
 			reward = snapshot
 		}
-		out.Tasks = append(out.Tasks, PreviewTask{ID: task.ID, Name: task.Name, Progress: description, Eligible: out.Bound && c.Enabled && ok && task.Enabled && reward.enabled() && status == "", Status: status, Reward: reward.description()})
+		out.Tasks = append(out.Tasks, PreviewTask{ID: task.ID, Name: task.periodLabel() + task.Name, Progress: description, Eligible: out.Bound && c.Enabled && ok && task.Enabled && reward.enabled() && status == "", Status: status, Reward: reward.description()})
 	}
 	for _, task := range checkin.Growth.PeriodicTasks {
 		consumed, cycles := decimal.Zero, int64(0)

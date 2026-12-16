@@ -134,7 +134,7 @@ func (s *CouponService) Refund(ctx context.Context, orderID int64) error {
 }
 
 func (s *CouponService) validateCoupon(ctx context.Context, coupon *Coupon, userID int64, amount float64, orderType string) error {
-	if coupon == nil {
+	if coupon == nil || (coupon.OwnerID != 0 && coupon.OwnerID != userID) {
 		return ErrCouponInvalid
 	}
 	now := time.Now()
@@ -241,11 +241,14 @@ func normalizeCouponInput(c *Coupon) error {
 	if c.Status == "" {
 		c.Status = CouponStatusActive
 	}
-	if c.Type != CouponTypeFixed && c.Type != CouponTypePercent {
-		return infraerrors.BadRequest("INVALID_COUPON_TYPE", "coupon type must be fixed or percent")
+	if c.Type != CouponTypeFixed && c.Type != CouponTypePercent && c.Type != CouponTypeBonus {
+		return infraerrors.BadRequest("INVALID_COUPON_TYPE", "coupon type must be fixed, percent or bonus")
 	}
 	if math.IsNaN(c.Value) || math.IsInf(c.Value, 0) || c.Value <= 0 {
 		return infraerrors.BadRequest("INVALID_COUPON_VALUE", "coupon value must be greater than 0")
+	}
+	if c.Type == CouponTypeBonus {
+		c.Scope = CouponScopeBalance
 	}
 	if c.Type == CouponTypePercent && c.Value >= 1 {
 		return infraerrors.BadRequest("INVALID_COUPON_VALUE", "percent coupon value must be between 0 and 1")

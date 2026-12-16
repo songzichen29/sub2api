@@ -946,7 +946,7 @@ func (s *BatchImagePublicService) selectProviderAndAccount(ctx context.Context, 
 	if s.GroupRepo != nil {
 		load = s.GroupRepo.GetByIDLite
 	}
-	selected, err := selectWithGroupFallback(ctx, owner.GroupID, model, load, func(ctx context.Context, id *int64) (result, error) {
+	selected, err := selectWithRouting(ctx, s.AccountRepo, owner.GroupID, model, load, func(ctx context.Context, id *int64) (result, error) {
 		poolOwner := owner
 		poolOwner.GroupID = id
 		provider, account, err := s.selectProviderAndAccountInGroup(ctx, poolOwner, requestedProvider, model)
@@ -1042,8 +1042,11 @@ func (s *BatchImagePublicService) resolvePricingSnapshot(ctx context.Context, ow
 		if groupDefaultMultiplier < 0 {
 			groupDefaultMultiplier = 0
 		}
-		effectiveGroupMultiplier := groupDefaultMultiplier
-		if s.UserGroupRateRepo != nil {
+		effectiveGroupMultiplier, frozen := frozenGroupRate(ctx, owner.UserID, group.ID)
+		if !frozen {
+			effectiveGroupMultiplier = groupDefaultMultiplier
+		}
+		if !frozen && s.UserGroupRateRepo != nil {
 			userRate, rateErr := s.UserGroupRateRepo.GetByUserAndGroup(ctx, owner.UserID, group.ID)
 			if rateErr != nil {
 				return nil, ErrBatchImageSettlementPricingMissing

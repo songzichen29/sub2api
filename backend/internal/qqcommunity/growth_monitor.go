@@ -55,12 +55,13 @@ func (s *Service) settleGrowthBatch(ctx context.Context, c Config, after int64) 
 		return after, err
 	}
 	var ids []string
+	periodic := false
 	for _, task := range cfg.Growth.tasks() {
 		if task.Enabled && task.reward().enabled() {
+			periodic = periodic || task.Period == "daily" || task.Period == "weekly"
 			ids = append(ids, task.ID)
 		}
 	}
-	periodic := false
 	for _, task := range cfg.Growth.PeriodicTasks {
 		periodic = periodic || (task.Enabled && task.reward().enabled())
 	}
