@@ -549,7 +549,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 				VideoResolution:      result.VideoResolution,
 				VideoDurationSeconds: result.VideoDurationSeconds,
 				OriginalModel:        clientRequestedModel(c, requestModel),
-				// Wall-clock start for usage duration_ms: create accepted → first done discovery.
+				// Wall-clock start for usage duration_ms: create accepted → first successful lookup.
 				CreatedAt: videoCreateStartedAt,
 			}
 			if err := h.gatewayService.StoreGrokVideoPendingBilling(requestCtx, result.ResponseID, subject.UserID, apiKey.ID, pending); err != nil {
@@ -569,7 +569,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 				}
 			}
 		}
-		// Status poll OR content download can observe official done+video.url.
+		// Status polling and content download share one claim per completed video.
 		// Both paths share the same claim key so the customer is charged once.
 		var video *videoCompletionBilling
 		if endpoint == service.SeedanceEndpointStatus {
@@ -637,8 +637,7 @@ func isGrokVideoCreateEndpoint(endpoint service.GrokMediaEndpoint) bool {
 }
 
 // shouldRecordGrokMediaUsage gates usage writes for immediate (image) generation.
-// Async video create never bills here — status polling does on official
-// status=done with video.url (docs.x.ai Video Generation).
+// Async video create never bills here — a successful status with video.url does.
 // Status/content polls, empty model, and failed generations with zero billable
 // image units never bill via this helper.
 func shouldRecordGrokMediaUsage(endpoint service.GrokMediaEndpoint, requestModel string, result *service.OpenAIForwardResult) bool {
@@ -682,7 +681,7 @@ func prepareGrokVideoCompletionBilling(
 	if h == nil || h.gatewayService == nil || apiKey == nil || statusResult == nil {
 		return nil
 	}
-	// Forward already set VideoCount only when status=done && video.url (official).
+	// Forward sets VideoCount only for done/completed with a video URL.
 	if statusResult.VideoCount <= 0 {
 		return nil
 	}
@@ -763,7 +762,7 @@ func prepareGrokVideoCompletionBilling(
 	merged.VideoResolution = service.NormalizeVideoBillingResolutionOrDefault(merged.VideoResolution)
 	// Official default duration is 8s when neither status nor create provided it.
 	merged.VideoDurationSeconds = service.NormalizeVideoBillingDurationSecondsOrDefault(merged.VideoDurationSeconds)
-	// E2E latency for async video: create accept → this discovery of done+url.
+	// E2E latency for async video: create accept → first successful lookup.
 	// Bill on discovery (status/content), not after further client polls; duration
 	// must not be only the single discovery hop (~hundreds of ms).
 	if pending != nil {

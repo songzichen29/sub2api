@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,6 +11,40 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
+
+func TestGatewayCacheClaimSessionAccountID(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	cache := NewGatewayCache(client)
+	claimer := cache.(service.GatewayStickySessionClaimCache)
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	claims := make(chan int64, 8)
+	for i := range cap(claims) {
+		wg.Add(1)
+		go func(account int64) {
+			defer wg.Done()
+			created, err := claimer.ClaimSessionAccountID(ctx, 7, "parallel", account, time.Minute)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if created {
+				claims <- account
+			}
+		}(int64(i%2 + 1))
+	}
+	wg.Wait()
+	require.Len(t, claims, 1)
+	current, err := cache.GetSessionAccountID(ctx, 7, "parallel")
+	require.NoError(t, err)
+	require.Equal(t, <-claims, current)
+	refreshed, err := claimer.ClaimSessionAccountID(ctx, 7, "parallel", current, 2*time.Minute)
+	require.NoError(t, err)
+	require.False(t, refreshed)
+	require.Equal(t, 2*time.Minute, server.TTL(buildSessionKey(7, "parallel")))
+}
 
 func TestGatewayCacheCompareAndBindSessionAccountID(t *testing.T) {
 	const (

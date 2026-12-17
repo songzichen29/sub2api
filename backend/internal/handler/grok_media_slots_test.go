@@ -409,9 +409,11 @@ func TestGrokMediaVideoCompletionStillClaimsBillingOnce(t *testing.T) {
 	key, ok := middleware2.GetAPIKeyFromContext(c)
 	require.True(t, ok)
 	subject := middleware2.AuthSubject{UserID: 10, Concurrency: 5}
-	result := &service.OpenAIForwardResult{ResponseID: "task", Model: "grok-imagine-video",
-		VideoCount: 1, VideoDurationSeconds: 6}
 	for i := range 20 {
+		status := []string{"completed", "done"}[i%2]
+		result := service.ExtractGrokVideoBillingFromStatusBody(
+			[]byte(`{"status":"`+status+`","video":{"url":"https://vidgen.x.ai/video.mp4","duration":6}}`), nil, "task")
+		require.NotNil(t, result)
 		bill := prepareGrokVideoCompletionBilling(c.Request.Context(), h, zap.NewNop(), key, subject, "task", result)
 		if i == 0 {
 			require.NotNil(t, bill)

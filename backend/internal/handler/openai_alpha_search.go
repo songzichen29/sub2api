@@ -126,6 +126,7 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 	profitVetoCount := 0
 	failedAccountIDs := make(map[int64]struct{})
 	sameAccountRetryCount := make(map[int64]int)
+	var oauth429FailoverState service.OpenAIOAuth429FailoverState
 	var lastFailoverErr *service.UpstreamFailoverError
 	switchCount := 0
 	routingStart := time.Now()
@@ -238,6 +239,7 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 			)
 			return
 		}
+		oauth429FailoverState.LimitOAuth429Retry(account, failoverErr)
 		if failoverErr.RetryableOnSameAccount {
 			retryLimit := account.GetPoolModeRetryCount()
 			if sameAccountRetryAllowed(failoverErr, sameAccountRetryCount[account.ID], retryLimit) {
@@ -257,7 +259,9 @@ func (h *OpenAIGatewayHandler) AlphaSearch(c *gin.Context) {
 					return
 				case <-time.After(retryDelay):
 				}
-				continue
+				if sameAccountRetryDeadlineAllows(failoverErr) {
+					continue
+				}
 			}
 		}
 		h.gatewayService.RecordOpenAIAccountSwitch()

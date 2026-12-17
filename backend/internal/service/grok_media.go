@@ -395,7 +395,7 @@ type GrokVideoPendingBilling struct {
 	OriginalModel        string `json:"original_model,omitempty"`
 	// CreatedAt is when the gateway accepted the async create (RFC3339Nano UTC).
 	// duration_ms for deferred billing is measured from this instant until the
-	// first official done+video.url observation (status poll or content download),
+	// first successful video.url observation (status poll or content download),
 	// not the latency of that single discovery request alone.
 	CreatedAt string `json:"created_at,omitempty"`
 }
@@ -566,24 +566,20 @@ func StableGrokVideoBillingRequestID(taskRequestID string) string {
 // Request may include resolution ("480p"|"720p"|"1080p"); completed status does not
 // document a resolution field — bill resolution from the create-time request snapshot.
 
-// IsGrokVideoStatusBillable matches official success: status == "done" AND non-empty video.url.
-// pending / expired / failed, or done without a video URL, are not billable.
+// IsGrokVideoStatusBillable 仅在官方 done 或中转 completed 且有视频地址时结算。
 func IsGrokVideoStatusBillable(statusBody []byte) bool {
 	if len(statusBody) == 0 || !gjson.ValidBytes(statusBody) {
 		return false
 	}
-	if !isOfficialGrokVideoStatusDone(statusBody) {
+	status := strings.TrimSpace(gjson.GetBytes(statusBody, "status").String())
+	if !strings.EqualFold(status, "done") && !strings.EqualFold(status, "completed") {
 		return false
 	}
-	return strings.TrimSpace(gjson.GetBytes(statusBody, "video.url").String()) != ""
+	videoURL := gjson.GetBytes(statusBody, "video.url")
+	return videoURL.Type == gjson.String && strings.TrimSpace(videoURL.Str) != ""
 }
 
-func isOfficialGrokVideoStatusDone(statusBody []byte) bool {
-	// Official enum: pending | done | expired | failed.
-	return strings.EqualFold(strings.TrimSpace(gjson.GetBytes(statusBody, "status").String()), "done")
-}
-
-// ExtractGrokVideoBillingFromStatusBody builds usage units from an official done status.
+// ExtractGrokVideoBillingFromStatusBody builds usage units from a successful video status.
 // Field priority (official docs):
 //   - duration: video.duration (seconds)
 //   - model: top-level model
@@ -592,22 +588,16 @@ func ExtractGrokVideoBillingFromStatusBody(statusBody []byte, pending *GrokVideo
 	if !IsGrokVideoStatusBillable(statusBody) {
 		return nil
 	}
-	model := ""
+	model := strings.TrimSpace(gjson.GetBytes(statusBody, "model").String())
 	billingModel := ""
 	upstreamModel := ""
 	resolution := ""
 	durationSeconds := 0
 
-	if gjson.ValidBytes(statusBody) {
-		// Official: top-level model.
-		model = strings.TrimSpace(gjson.GetBytes(statusBody, "model").String())
-		// Official: video.duration (number of seconds).
-		if v := gjson.GetBytes(statusBody, "video.duration"); v.Exists() && v.Type == gjson.Number {
-			durationSeconds = int(v.Int())
-			if durationSeconds == 0 && v.Float() > 0 {
-				// Sub-second values are unexpected for this API; still accept truncated int path above.
-				durationSeconds = int(v.Float())
-			}
+	if v := gjson.GetBytes(statusBody, "video.duration"); v.Type == gjson.Number {
+		durationSeconds = int(v.Int())
+		if durationSeconds == 0 && v.Float() > 0 {
+			durationSeconds = int(v.Float())
 		}
 	}
 	if pending != nil {
@@ -929,7 +919,7 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 		return nil, err
 	}
 	// Content download is an alternate completion observation: when status body is
-	// official done+video.url, attach billable units so the handler can claim once
+	// a successful status with video.url, attach units so the handler can claim once
 	// (same path as status polling). Pending snapshot is merged in the handler.
 	result := &OpenAIForwardResult{
 		RequestID:       contentRequestID,
@@ -1244,16 +1234,13 @@ func grokMediaUsageFromResponse(endpoint GrokMediaEndpoint, requestInfo GrokMedi
 		meta.VideoDurationSeconds = requestInfo.DurationSeconds
 	case GrokMediaEndpointVideoStatus:
 		// Prefer status-body URL success + upstream duration/resolution when present.
-		if IsGrokVideoStatusBillable(responseBody) {
-			// provisional units; handler merges with pending snapshot before RecordUsage.
-			if billed := ExtractGrokVideoBillingFromStatusBody(responseBody, nil, ""); billed != nil {
-				meta.ResponseID = billed.ResponseID
-				meta.Model = billed.Model
-				meta.BillingModel = billed.BillingModel
-				meta.VideoCount = billed.VideoCount
-				meta.VideoResolution = billed.VideoResolution
-				meta.VideoDurationSeconds = billed.VideoDurationSeconds
-			}
+		if billed := ExtractGrokVideoBillingFromStatusBody(responseBody, nil, ""); billed != nil {
+			meta.ResponseID = billed.ResponseID
+			meta.Model = billed.Model
+			meta.BillingModel = billed.BillingModel
+			meta.VideoCount = billed.VideoCount
+			meta.VideoResolution = billed.VideoResolution
+			meta.VideoDurationSeconds = billed.VideoDurationSeconds
 		}
 	}
 	return meta

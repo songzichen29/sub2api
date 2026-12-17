@@ -21,11 +21,27 @@ const (
 	openAIOAuth429StormMaxAccountSwitches = 1
 )
 
-// OpenAIOAuth429FailoverState tracks the request-local follow-up budget after
-// the first Grok OAuth 429. Once that 429 occurs, exactly one different account
-// may be attempted; any failure from that follow-up account ends failover.
+// OpenAIOAuth429FailoverState 是单次请求或单个 WebSocket 回合的恢复状态。
 type OpenAIOAuth429FailoverState struct {
 	grokOAuth429FollowupPending bool
+	openAIRetryDeadline         time.Time
+}
+
+// LimitOAuth429Retry 防止切换账号或并发成功清除账号限流状态后重开整段等待窗口。
+// 只约束重试准备，不取消已转发的生成，也不改变 API Key 池的次数配置。
+func (s *OpenAIOAuth429FailoverState) LimitOAuth429Retry(account *Account, failure *UpstreamFailoverError) {
+	if !isOpenAIOAuthAccount(account) || failure.StatusCode != http.StatusTooManyRequests || failure.SameAccountRetryDeadline.IsZero() {
+		return
+	}
+	if s.openAIRetryDeadline.IsZero() {
+		s.openAIRetryDeadline = failure.SameAccountRetryDeadline
+	}
+	if failure.SameAccountRetryDeadline.After(s.openAIRetryDeadline) {
+		failure.SameAccountRetryDeadline = s.openAIRetryDeadline
+	}
+	if time.Until(failure.SameAccountRetryDeadline) <= failure.SameAccountRetryDelay {
+		failure.RetryableOnSameAccount = false
+	}
 }
 
 type openAIOAuth429Disposition uint8
@@ -330,24 +346,6 @@ func (s *OpenAIGatewayService) openAIOAuth429RetryDeadline(account *Account) tim
 		return time.Time{}
 	}
 	return startedAt.Add(openAIOAuth429RetryWindow)
-}
-
-func openAIOAuth429SameAccountRetryDelay(headers http.Header, deadline time.Time) time.Duration {
-	delay := openAIOAuth429RetryDelay
-	now := time.Now()
-	if resetAt := parseRetryAfterResetTime(headers, now); resetAt != nil && resetAt.After(now) {
-		delay = resetAt.Sub(now)
-	}
-	if delay > openAIOAuth429MaxRetryDelay {
-		delay = openAIOAuth429MaxRetryDelay
-	}
-	if remaining := time.Until(deadline); !deadline.IsZero() && delay > remaining {
-		delay = remaining
-	}
-	if delay < 0 {
-		return 0
-	}
-	return delay
 }
 
 func (s *OpenAIGatewayService) BlockAccountScheduling(account *Account, until time.Time, reason string) {

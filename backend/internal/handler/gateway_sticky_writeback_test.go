@@ -36,13 +36,24 @@ type stickyWritebackCall struct {
 
 type stickyWritebackCache struct {
 	service.GatewayCache
-	accountID int64
+	accountID       int64
+	bindBeforeClaim int64
 	// readErr is returned by the first lookup only, then cleared: the binding
 	// lookup at request start fails while later reads see the key again.
 	readErr  error
 	finished bool
 	calls    []stickyWritebackCall
 	lookups  []int64
+}
+
+func (s *stickyWritebackCache) ClaimSessionAccountID(ctx context.Context, groupID int64, session string, account int64, ttl time.Duration) (bool, error) {
+	if s.bindBeforeClaim != 0 {
+		s.accountID = s.bindBeforeClaim
+		s.bindBeforeClaim = 0
+	}
+	missing := s.accountID == 0
+	bound, err := s.CompareAndBindSessionAccountID(ctx, groupID, session, account, nil, ttl)
+	return missing && bound, err
 }
 
 func (s *stickyWritebackCache) GetSessionAccountID(context.Context, int64, string) (int64, error) {
@@ -152,7 +163,8 @@ func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
 			failover bool
 			// profitGate installs the group profit gate, which makes the request
 			// write the admitted account eagerly and skip a different binding.
-			profitGate bool
+			profitGate      bool
+			bindBeforeClaim int64
 			// readErr fails the binding lookup at request start.
 			readErr bool
 			during  func(*stickyWritebackCache)
@@ -195,6 +207,10 @@ func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
 				// keeping the account that just failed.
 				name: "profit gate missing binding failover", failover: true, profitGate: true,
 				wantSeen: []int64{9401, 9499}, wantWrites: 1, checkFinal: true, wantFinal: 9499, wantSecondLookup: 9499,
+			},
+			{
+				name: "profit gate concurrent admission owns the failed account", failover: true, profitGate: true,
+				bindBeforeClaim: 9401, wantSeen: []int64{9401, 9499}, checkFinal: true, wantFinal: 9401,
 			},
 			{
 				name: "profit gate failed start lookup failover", failover: true, profitGate: true, readErr: true,
@@ -252,7 +268,7 @@ func TestGatewayMessagesStickyWritebackAfterForward(t *testing.T) {
 				if tt.failover {
 					wantCalls = 2
 				}
-				cache := &stickyWritebackCache{accountID: tt.bound}
+				cache := &stickyWritebackCache{accountID: tt.bound, bindBeforeClaim: tt.bindBeforeClaim}
 				if tt.readErr {
 					cache.readErr = fmt.Errorf("sticky cache read failed")
 				}

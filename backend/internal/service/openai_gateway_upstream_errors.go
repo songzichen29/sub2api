@@ -432,7 +432,17 @@ func (s *OpenAIGatewayService) newOpenAIAccountFailoverErrorWithClassificationHe
 	}
 	if oauth429Retry {
 		failoverErr.SameAccountRetryDeadline = s.openAIOAuth429RetryDeadline(account)
-		failoverErr.SameAccountRetryDelay = openAIOAuth429SameAccountRetryDelay(responseHeaders, failoverErr.SameAccountRetryDeadline)
+		failoverErr.UpstreamRetryAfter, _ = parseUpstreamRetryAfterDelay(responseHeaders, responseBody)
+		delay := failoverErr.UpstreamRetryAfter
+		if delay == 0 {
+			delay = openAIOAuth429RetryDelay
+		}
+		// 上游要求的等待超过本机单次等待上限或剩余窗口时，交给换号流程，不能提前重放。
+		if delay > openAIOAuth429MaxRetryDelay || delay >= time.Until(failoverErr.SameAccountRetryDeadline) {
+			failoverErr.RetryableOnSameAccount = false
+			return failoverErr
+		}
+		failoverErr.SameAccountRetryDelay = delay
 	}
 	return failoverErr
 }

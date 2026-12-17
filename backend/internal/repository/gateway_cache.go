@@ -84,7 +84,7 @@ if current == ARGV[1] then
 end
 if current == false then
   redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
-  return 1
+  return 2
 end
 for i = 3, #ARGV do
   if current == ARGV[i] then
@@ -96,11 +96,22 @@ return 0
 `)
 
 func (c *gatewayCache) CompareAndBindSessionAccountID(ctx context.Context, groupID int64, sessionHash string, accountID int64, replaceableAccountIDs []int64, ttl time.Duration) (bool, error) {
+	result, err := c.compareAndBindSession(ctx, groupID, sessionHash, accountID, replaceableAccountIDs, ttl)
+	return result != 0, err
+}
+
+// ClaimSessionAccountID 仅在本次创建绑定时返回 true，刷新其他请求已建的同账号绑定不算占有。
+func (c *gatewayCache) ClaimSessionAccountID(ctx context.Context, groupID int64, sessionHash string, accountID int64, ttl time.Duration) (bool, error) {
+	result, err := c.compareAndBindSession(ctx, groupID, sessionHash, accountID, nil, ttl)
+	return result == 2, err
+}
+
+func (c *gatewayCache) compareAndBindSession(ctx context.Context, groupID int64, sessionHash string, accountID int64, replaceableAccountIDs []int64, ttl time.Duration) (int, error) {
 	if c == nil || c.rdb == nil {
-		return false, errors.New("gateway cache unavailable")
+		return 0, errors.New("gateway cache unavailable")
 	}
 	if strings.TrimSpace(sessionHash) == "" || ttl <= 0 {
-		return false, errors.New("invalid sticky session bind")
+		return 0, errors.New("invalid sticky session bind")
 	}
 	// The bound values are stored as decimal strings (see SetSessionAccountID).
 	args := make([]any, 0, 2+len(replaceableAccountIDs))
@@ -108,13 +119,12 @@ func (c *gatewayCache) CompareAndBindSessionAccountID(ctx context.Context, group
 	for _, replaceableAccountID := range replaceableAccountIDs {
 		args = append(args, strconv.FormatInt(replaceableAccountID, 10))
 	}
-	n, err := compareAndBindStickySessionScript.Run(
+	return compareAndBindStickySessionScript.Run(
 		ctx,
 		c.rdb,
 		[]string{buildSessionKey(groupID, sessionHash)},
 		args...,
 	).Int()
-	return n == 1, err
 }
 
 var claimOpenAIResponsesSessionWindowScript = redis.NewScript(`

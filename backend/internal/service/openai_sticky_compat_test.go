@@ -3,11 +3,45 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/stretchr/testify/require"
 )
+
+type concurrentOpenAIBindCache struct {
+	stubGatewayCache
+	reboundKey string
+}
+
+func (c *concurrentOpenAIBindCache) CompareAndBindSessionAccountID(ctx context.Context, groupID int64, key string, id int64, _ []int64, ttl time.Duration) (bool, error) {
+	if key == c.reboundKey {
+		c.sessionBindings[key] = 42
+		return false, nil
+	}
+	return true, c.SetSessionAccountID(ctx, groupID, key, id, ttl)
+}
+
+func TestOpenAIProfitAdmissionPreservesConcurrentRebind(t *testing.T) {
+	const primary, legacy = "openai:new-hash", "openai:legacy-hash"
+	for _, key := range []string{primary, legacy} {
+		t.Run(key, func(t *testing.T) {
+			cache := &concurrentOpenAIBindCache{reboundKey: key}
+			cache.sessionBindings = map[string]int64{primary: 0, legacy: 0}
+			svc := &OpenAIGatewayService{cache: cache}
+			ctx := withOpenAILegacySessionHash(context.Background(), "legacy-hash")
+			ctx = context.WithValue(ctx, openAIProfitControlGateCtxKey{}, &openAIProfitControlGate{platform: PlatformOpenAI})
+			require.NoError(t, svc.BindStickySessionAfterProfitAdmission(ctx, nil, "new-hash", 9))
+			require.Equal(t, int64(42), cache.sessionBindings[key])
+			if key == primary {
+				require.Zero(t, cache.sessionBindings[legacy])
+				return
+			}
+			require.Equal(t, int64(9), cache.sessionBindings[primary])
+		})
+	}
+}
 
 func TestGetStickySessionAccountID_FallbackToLegacyKey(t *testing.T) {
 	beforeFallbackTotal, beforeFallbackHit, _ := openAIStickyCompatStats()

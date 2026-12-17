@@ -61,7 +61,7 @@ func TestApplyServiceTierBillingResolutionOnlyRewritesDowngrades(t *testing.T) {
 		require.Equal(t, "default", *result.ServiceTier)
 	})
 
-	t.Run("custom openai relay default echo keeps outbound priority", func(t *testing.T) {
+	t.Run("custom openai relay honors default unless opted in", func(t *testing.T) {
 		requested := "priority"
 		result := &OpenAIForwardResult{ServiceTier: &requested, UpstreamResponseServiceTier: "default"}
 		resolution := ApplyOpenAIServiceTierBillingResolution(&Account{
@@ -71,9 +71,9 @@ func TestApplyServiceTierBillingResolutionOnlyRewritesDowngrades(t *testing.T) {
 				"base_url": "https://relay.example.com/v1",
 			},
 		}, result)
-		require.False(t, resolution.Downgraded)
-		require.Equal(t, "priority", resolution.Billing)
-		require.Same(t, &requested, result.ServiceTier)
+		require.True(t, resolution.Downgraded)
+		require.Equal(t, "default", resolution.Billing)
+		require.Equal(t, "default", *result.ServiceTier)
 	})
 
 	t.Run("custom openai relay explicit flex downgrade remains authoritative", func(t *testing.T) {

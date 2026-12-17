@@ -564,10 +564,10 @@ func TestOpenAIWSRateLimitFailoverError_OAuthKeepsSameAccountDeadline(t *testing
 		Platform: PlatformOpenAI,
 		Type:     AccountTypeOAuth,
 	}, headers, body, "limited")
-	require.True(t, oauthErr.RetryableOnSameAccount)
+	require.False(t, oauthErr.RetryableOnSameAccount, "cannot retry earlier than the upstream's 30s Retry-After")
 	require.False(t, oauthErr.SameAccountRetryDeadline.IsZero())
-	require.Positive(t, oauthErr.SameAccountRetryDelay)
-	require.LessOrEqual(t, oauthErr.SameAccountRetryDelay, openAIOAuth429MaxRetryDelay)
+	require.Equal(t, 30*time.Second, oauthErr.UpstreamRetryAfter)
+	require.Zero(t, oauthErr.SameAccountRetryDelay)
 	require.Equal(t, body, oauthErr.ResponseBody)
 	require.Equal(t, "30", oauthErr.ResponseHeaders.Get("Retry-After"))
 
@@ -579,4 +579,46 @@ func TestOpenAIWSRateLimitFailoverError_OAuthKeepsSameAccountDeadline(t *testing
 	require.False(t, apiKeyErr.RetryableOnSameAccount)
 	require.True(t, apiKeyErr.SameAccountRetryDeadline.IsZero())
 	require.Zero(t, apiKeyErr.SameAccountRetryDelay)
+}
+
+func TestOpenAI429RetryDelayHonorsBoundedRetryAfter(t *testing.T) {
+	svc := &OpenAIGatewayService{}
+	account := &Account{ID: 21, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	for _, tc := range []struct {
+		headers http.Header
+		body    string
+		delay   time.Duration
+	}{
+		{nil, "", openAIOAuth429RetryDelay},
+		{http.Header{"Retry-After": {"2"}}, "", 2 * time.Second},
+		{http.Header{"Retry-After-Ms": {"1500"}}, "", 1500 * time.Millisecond},
+		{nil, `{"error":{"headers":{"retry-after-ms":"2500"}}}`, 2500 * time.Millisecond},
+		{http.Header{"Retry-After": {"90"}}, "", 0},
+	} {
+		failure := svc.newOpenAIAccountFailoverError(account, 429, tc.headers, []byte(tc.body), "limited", false, false)
+		require.Equal(t, tc.delay > 0, failure.RetryableOnSameAccount)
+		require.Equal(t, tc.delay, failure.SameAccountRetryDelay)
+	}
+}
+
+func TestOpenAIOAuth429RetryWindowSharedAcrossAccounts(t *testing.T) {
+	var state OpenAIOAuth429FailoverState
+	svc := &OpenAIGatewayService{}
+	first := &Account{ID: 41, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	second := &Account{ID: 42, Platform: PlatformOpenAI, Type: AccountTypeSetupToken}
+	svc.openaiOAuth429RetryStartedAt.Store(first.ID, time.Now().Add(4*time.Second-openAIOAuth429RetryWindow))
+	a := svc.newOpenAIAccountFailoverError(first, 429, nil, nil, "limited", false, false)
+	state.LimitOAuth429Retry(first, a)
+	require.True(t, a.RetryableOnSameAccount)
+	b := svc.newOpenAIWSRateLimitFailoverError(second, http.Header{"Retry-After": {"6"}}, nil, "limited")
+	require.True(t, b.RetryableOnSameAccount)
+	state.LimitOAuth429Retry(second, b)
+	require.Equal(t, a.SameAccountRetryDeadline, b.SameAccountRetryDeadline)
+	require.False(t, b.RetryableOnSameAccount)
+
+	next := OpenAIOAuth429FailoverState{}
+	c := svc.newOpenAIWSRateLimitFailoverError(second, http.Header{"Retry-After": {"6"}}, nil, "limited")
+	next.LimitOAuth429Retry(second, c)
+	require.True(t, c.RetryableOnSameAccount)
+	require.True(t, c.SameAccountRetryDeadline.After(a.SameAccountRetryDeadline))
 }

@@ -160,7 +160,15 @@ func (s *OpenAIGatewayService) setStickySessionAccountID(ctx context.Context, gr
 		return nil
 	}
 
-	if err := s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), primaryKey, accountID, ttl); err != nil {
+	// 利润门准入检查和写入之间可能已有并发换绑，主键被占用时也不能双写旧键。
+	bind := func(key string, lifetime time.Duration) (bool, error) {
+		if cache, ok := s.cache.(GatewayStickySessionCompareCache); ok && gatewayProfitControlGateActive(ctx) {
+			return cache.CompareAndBindSessionAccountID(ctx, derefGroupID(groupID), key, accountID, nil, lifetime)
+		}
+		err := s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), key, accountID, lifetime)
+		return err == nil, err
+	}
+	if bound, err := bind(primaryKey, ttl); err != nil || !bound {
 		return err
 	}
 
@@ -171,7 +179,7 @@ func (s *OpenAIGatewayService) setStickySessionAccountID(ctx context.Context, gr
 	if legacyKey == "" {
 		return nil
 	}
-	if err := s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), legacyKey, accountID, s.openAIStickyLegacyTTL(ttl)); err != nil {
+	if bound, err := bind(legacyKey, s.openAIStickyLegacyTTL(ttl)); err != nil || !bound {
 		return err
 	}
 	openAIStickyLegacyDualWriteTotal.Add(1)

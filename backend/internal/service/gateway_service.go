@@ -576,6 +576,10 @@ type GatewayStickySessionCompareCache interface {
 	CompareAndBindSessionAccountID(ctx context.Context, groupID int64, sessionHash string, accountID int64, replaceableAccountIDs []int64, ttl time.Duration) (bool, error)
 }
 
+type GatewayStickySessionClaimCache interface {
+	ClaimSessionAccountID(ctx context.Context, groupID int64, sessionHash string, accountID int64, ttl time.Duration) (bool, error)
+}
+
 // derefGroupID safely dereferences *int64 to int64, returning 0 if nil
 func derefGroupID(groupID *int64) int64 {
 	if groupID == nil {
@@ -1173,23 +1177,33 @@ func (s *GatewayService) bindGatewayStickySessionDuringSelection(ctx context.Con
 // account remains bound and automatically becomes eligible again if its
 // account rate recovers.
 func (s *GatewayService) BindStickySessionAfterProfitAdmission(ctx context.Context, groupID *int64, sessionHash string, accountID int64) error {
+	_, err := s.ClaimStickySessionAfterProfitAdmission(ctx, groupID, sessionHash, accountID)
+	return err
+}
+
+// ClaimStickySessionAfterProfitAdmission 返回本次是否新建了允许在换号后替换的绑定。
+func (s *GatewayService) ClaimStickySessionAfterProfitAdmission(ctx context.Context, groupID *int64, sessionHash string, accountID int64) (bool, error) {
 	groupID = fallbackStickyGroupID(ctx, groupID)
 	if sessionHash == "" || accountID <= 0 || s.cache == nil {
-		return nil
+		return false, nil
 	}
 	if !gatewayProfitControlGateActive(ctx) {
-		return s.BindStickySession(ctx, groupID, sessionHash, accountID)
+		return false, s.BindStickySession(ctx, groupID, sessionHash, accountID)
+	}
+	if cache, ok := s.cache.(GatewayStickySessionClaimCache); ok {
+		return cache.ClaimSessionAccountID(ctx, derefGroupID(groupID), sessionHash, accountID, stickySessionTTL)
 	}
 	existingAccountID, err := s.cache.GetSessionAccountID(ctx, derefGroupID(groupID), sessionHash)
 	if err != nil && !errors.Is(err, ErrStickySessionNotFound) {
 		// 读失败时无法判断既有绑定，保守跳过而不是冒着覆盖健康绑定的风险写入。
 		slog.Warn("profit_control_sticky_binding_read_failed", "group_id", derefGroupID(groupID), "account_id", accountID, "error", err)
-		return nil
+		return false, nil
 	}
 	if existingAccountID > 0 && existingAccountID != accountID {
-		return nil
+		return false, nil
 	}
-	return s.BindStickySession(ctx, groupID, sessionHash, accountID)
+	err = s.BindStickySession(ctx, groupID, sessionHash, accountID)
+	return err == nil && existingAccountID == 0, err
 }
 
 // GetCachedSessionAccountID retrieves the account ID bound to a sticky session.
