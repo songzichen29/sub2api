@@ -469,9 +469,12 @@ func (s *Service) drawLotteryCount(ctx context.Context, c Config, j Job, count i
 // Both entry points settle against the same ledger in the caller's transaction.
 // The caller must hold the lottery configuration and user (274) locks.
 func settleLotteryDraws(ctx context.Context, tx *transaction, c Config, j Job, uid int64, cfg LotteryConfig, state LotteryState, draws []lotteryOutcome, requestKey, result string) error {
+	return settleLotteryDrawsWithBudget(ctx, tx, c, c.AppID, j, uid, cfg, state, draws, requestKey, result)
+}
+func settleLotteryDrawsWithBudget(ctx context.Context, tx *transaction, budget Config, sourceApp string, j Job, uid int64, cfg LotteryConfig, state LotteryState, draws []lotteryOutcome, requestKey, result string) error {
 	at := time.Now()
 	for i, draw := range draws {
-		if err := checkRewardBudget(ctx, tx, c, draw.prize.Amount, at); err != nil {
+		if err := checkRewardBudget(ctx, tx, budget, draw.prize.Amount, at); err != nil {
 			return err
 		}
 		prize, guaranteed := draw.prize, draw.guaranteed
@@ -498,17 +501,17 @@ func settleLotteryDraws(ctx context.Context, tx *transaction, c Config, j Job, u
 		// Additional draws use a separate namespace from incoming message/job IDs.
 		drawKey := requestKey
 		if i > 0 {
-			drawKey = fmt.Sprintf("%s:lottery-batch:%s:%d", c.AppID, codeHash(requestKey), i+1)
+			drawKey = fmt.Sprintf("%s:lottery-batch:%s:%d", sourceApp, codeHash(requestKey), i+1)
 		}
 		prizeID := ""
 		if !guaranteed && prize.Amount > 0 {
 			prizeID = prize.ID
 		}
-		err = tx.QueryRowContext(ctx, `INSERT INTO qqc_lottery_draws(request_key,app_id,member_id,group_id,user_id,prize_name,amount,config_snapshot,recharge_total,earned,remaining,result_text,prize_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, drawKey, c.AppID, j.MemberID, j.GroupID, uid, prize.Name, prize.Amount, string(snapshot), state.RechargeTotal, state.Earned, state.Remaining-int64(i)-1, result, prizeID).Scan(&drawID)
+		err = tx.QueryRowContext(ctx, `INSERT INTO qqc_lottery_draws(request_key,app_id,member_id,group_id,user_id,prize_name,amount,config_snapshot,recharge_total,earned,remaining,result_text,prize_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, drawKey, sourceApp, j.MemberID, j.GroupID, uid, prize.Name, prize.Amount, string(snapshot), state.RechargeTotal, state.Earned, state.Remaining-int64(i)-1, result, prizeID).Scan(&drawID)
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO qqc_rewards(reward_key,app_id,group_id,member_id,user_id,kind,amount,created_at) VALUES($1,$2,$3,$4,$5,'lottery',$6,$7)`, fmt.Sprintf("lottery:%d", drawID), c.AppID, j.GroupID, j.MemberID, uid, prize.Amount, at); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO qqc_rewards(reward_key,app_id,group_id,member_id,user_id,kind,amount,created_at) VALUES($1,$2,$3,$4,$5,'lottery',$6,$7)`, fmt.Sprintf("lottery:%d", drawID), sourceApp, j.GroupID, j.MemberID, uid, prize.Amount, at); err != nil {
 			return err
 		}
 		if err = issueRewardCoupon(ctx, tx, uid, "lottery", fmt.Sprintf("lottery:%d", drawID), at); err != nil {

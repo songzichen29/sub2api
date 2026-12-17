@@ -21,7 +21,13 @@ var (
 
 // Prizes and PrizeIndex describe the actual pool at settlement, even if an
 // administrator changes it while the wheel is open. Never select prizes in JS.
+type SiteLotteryDraw struct {
+	Name         string `json:"name"`
+	IsGuaranteed bool   `json:"is_guaranteed"`
+	PrizeIndex   int    `json:"prize_index"`
+}
 type UserLotterySpin struct {
+	Draws        []SiteLotteryDraw  `json:"draws,omitempty"`
 	RequestID    string             `json:"request_id"`
 	Prize        LotteryPrize       `json:"prize"`
 	PrizeIndex   int                `json:"prize_index"`
@@ -32,8 +38,11 @@ type UserLotterySpin struct {
 }
 
 func (s *Service) UserLotterySpin(ctx context.Context, uid int64, requestID string) (UserLotterySpin, error) {
+	return s.SpinActivityLottery(ctx, uid, requestID, 1)
+}
+func (s *Service) SpinActivityLottery(ctx context.Context, uid int64, requestID string, count int) (UserLotterySpin, error) {
 	var out UserLotterySpin
-	if uid <= 0 || !lotteryRequestID.MatchString(requestID) {
+	if count < 1 || count > lotteryMaxDrawCount || uid <= 0 || !lotteryRequestID.MatchString(requestID) {
 		return out, ErrLotteryRequest
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -43,7 +52,11 @@ func (s *Service) UserLotterySpin(ctx context.Context, uid int64, requestID stri
 	defer tx.Rollback()
 	// The same order and user lock as QQ draws prevents spending one chance
 	// twice across tabs, requests, or the two entry points (also on MySQL).
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock_shared(71427101)`); err != nil {
+	bot, err := s.lockConfig(ctx, tx)
+	if err != nil {
+		return out, err
+	}
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,272))`, bot.AppID); err != nil {
 		return out, err
 	}
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, lotteryConfigLock); err != nil {
@@ -66,6 +79,12 @@ func (s *Service) UserLotterySpin(ctx context.Context, uid int64, requestID stri
 	if err == nil {
 		if err = json.Unmarshal([]byte(saved), &out); err != nil {
 			return out, err
+		}
+		if len(out.Draws) == 0 {
+			out.Draws = []SiteLotteryDraw{{out.Prize.Name, out.IsGuaranteed, out.PrizeIndex}}
+		}
+		if len(out.Draws) != count {
+			return out, ErrLotteryRequest
 		}
 		if err = tx.Commit(); err != nil {
 			return out, err
@@ -90,42 +109,64 @@ func (s *Service) UserLotterySpin(ctx context.Context, uid int64, requestID stri
 	if err != nil {
 		return out, err
 	}
-	if state.Remaining < 1 {
+	if state.Remaining < int64(count) {
 		return out, ErrLotteryNoChances
 	}
 	if err = loadLotteryStock(ctx, tx, cfg.Prizes); err != nil {
 		return out, err
 	}
-	guaranteed := state.DrawsUntilGuarantee == 1
-	pool := cfg.GuaranteePrizes
-	var bonus *LotteryTokenBonus
-	if !guaranteed {
-		tokens, err := lotteryUsageTokens(ctx, tx, cfg, uid)
+	var tokens int64
+	if state.DrawsUntilGuarantee != 1 || (count > 1 && cfg.GuaranteeEvery > 1) {
+		tokens, err = lotteryUsageTokens(ctx, tx, cfg, uid)
 		if err != nil {
 			return out, err
 		}
-		pool, bonus = lotteryPoolForTokens(cfg, tokens)
 	}
-	n, err := rand.Int(rand.Reader, big.NewInt(10000))
-	if err != nil {
-		return out, err
-	}
-	index, threshold := 0, int64(0)
-	for i, prize := range pool {
-		threshold += int64(prize.ProbabilityBPS)
-		if n.Int64() < threshold {
-			index = i
-			break
+	misses := state.ConsecutiveMisses
+	draws := make([]lotteryOutcome, count)
+	out.RequestID = requestID
+	out.Remaining = state.Remaining - int64(count)
+	for i := range draws {
+		guaranteed := cfg.drawsUntilGuarantee(misses) == 1
+		pool := cfg.GuaranteePrizes
+		var bonus *LotteryTokenBonus
+		if !guaranteed {
+			pool, bonus = lotteryPoolForTokens(cfg, tokens)
+		}
+		n, err := rand.Int(rand.Reader, big.NewInt(10000))
+		if err != nil {
+			return out, err
+		}
+		index, threshold := 0, int64(0)
+		for k, prize := range pool {
+			threshold += int64(prize.ProbabilityBPS)
+			if n.Int64() < threshold {
+				index = k
+				break
+			}
+		}
+		prize := pool[index]
+		if i == 0 {
+			out.Prize = prize
+			out.PrizeIndex = index
+			out.Prizes = pool
+			out.IsGuaranteed = guaranteed
+			out.TokenBonus = bonus
+		}
+		out.Draws = append(out.Draws, SiteLotteryDraw{prize.Name, guaranteed, index})
+		draws[i] = lotteryOutcome{prize: prize, guaranteed: guaranteed, tokenBonus: bonus}
+		misses = lotteryMissesAfter(misses, prize)
+		if !guaranteed {
+			cfg.reservePrize(prize)
 		}
 	}
-	out = UserLotterySpin{RequestID: requestID, Prize: pool[index], PrizeIndex: index, Prizes: pool, IsGuaranteed: guaranteed, Remaining: state.Remaining - 1, TokenBonus: bonus}
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return out, err
 	}
 	// A distinct app namespace records the website origin without inventing QQ
 	// identities or sending group messages. Entitlement is always user-scoped.
-	err = settleLotteryDraws(ctx, tx, Config{AppID: "website"}, Job{}, uid, cfg, state, []lotteryOutcome{{prize: out.Prize, guaranteed: guaranteed, tokenBonus: bonus}}, requestKey, string(raw))
+	err = settleLotteryDrawsWithBudget(ctx, tx, bot, "website", Job{}, uid, cfg, state, draws, requestKey, string(raw))
 	if err != nil {
 		return out, err
 	}

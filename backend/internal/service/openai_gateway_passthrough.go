@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
+	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
@@ -366,6 +367,12 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	var usage *OpenAIUsage
 	var firstTokenMs *int
 	var upstreamFirstEventMs *int
+	var streamErr error
+	var clientDisconnected bool
+	var streamTiming openAIPassthroughTiming
+	if reqStream {
+		streamTiming = s.openAIPassthroughStreamTiming(account, reasoningEffort, imageIntent)
+	}
 	responseID := ""
 	imageCount := 0
 	var imageOutputSizes []string
@@ -375,17 +382,49 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			actualModel = reqModel
 		}
 		SetOpsUpstreamModel(c, actualModel)
-		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx, streamTiming.idle)
+		var headerGuard *openAIFirstOutputHeaderGuard
+		if streamTiming.firstOutput > 0 {
+			// The same deadline spans header wait, any explicit request
+			// correction, and the first meaningful SSE event.
+			deadline := startTime.Add(streamTiming.firstOutput)
+			if !time.Now().Before(deadline) {
+				releaseUpstreamCtx()
+				return nil, errOpenAISSEFirstOutput
+			}
+			upstreamCtx, headerGuard = newOpenAIFirstOutputHeaderGuard(upstreamCtx, releaseUpstreamCtx, deadline)
+		}
 		syncOpenAIResponsesInstructionsEcho(c, body)
 		upstreamReq, buildErr := s.buildUpstreamRequestOpenAIPassthrough(upstreamCtx, c, account, body, token)
-		releaseUpstreamCtx()
+		if headerGuard == nil {
+			releaseUpstreamCtx()
+		}
 		if buildErr != nil {
+			if headerGuard != nil {
+				headerGuard.close()
+			}
 			return nil, buildErr
 		}
 
 		upstreamStart := time.Now()
 		resp, err = s.doOpenAIUpstream(upstreamReq, proxyURL, account)
 		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
+		if headerGuard != nil {
+			timedOut := headerGuard.stopHeaderWait()
+			if timedOut || err != nil {
+				headerGuard.close()
+				if resp != nil && resp.Body != nil {
+					_ = resp.Body.Close()
+				}
+				if timedOut {
+					// A local timer cannot prove the request was never dispatched.
+					s.recordOpenAIStreamUpstreamError(c, account, true, "", "first_output_timeout", nil, "OpenAI passthrough timed out waiting for response headers")
+					return nil, fmt.Errorf("waiting for upstream response headers: %w", errOpenAISSEFirstOutput)
+				}
+			} else {
+				resp.Body = &openAIRequestContextReadCloser{ReadCloser: resp.Body, cleanup: headerGuard.close}
+			}
+		}
 		if err != nil {
 			// Transport-level failure (proxy/DNS/TCP/TLS — no HTTP response). Convert to
 			// a failover so the handler switches to a healthy account.
@@ -447,16 +486,19 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			resp.Body = newGrokResponsesClientToolStreamBody(resp.Body, mapping, maxLineSize, s.cfg)
 		}
 
-		// x-codex-turn-state 溯源：下游回传由 writeOpenAIPassthroughResponseHeaders
-		// 在各 handler 的写头点强制放行，铸造账号在此统一记录，供出站守卫剥离
-		// failover 换号后的跨账号回带（openai_codex_turn_state.go）。
-		if extractOpenAICodexTurnState(resp.Header) != "" {
+		// SSE 仅在确定交付当前尝试时记录 turn-state 来源。
+		if !reqStream && extractOpenAICodexTurnState(resp.Header) != "" {
 			s.noteOpenAICodexTurnStateProvenance(c, account)
 		}
 
 		if reqStream {
-			result, handleErr := s.handleStreamingResponsePassthrough(ctx, resp, c, account, startTime, reqModel, actualModel)
-			if handleErr != nil {
+			result, handleErr := s.handleStreamingResponsePassthroughWithTiming(ctx, resp, c, account, startTime, reqModel, actualModel, streamTiming)
+			if handleErr != nil && result != nil && (isOpenAISSETimeout(handleErr) || result.clientDisconnect) &&
+				(openAIUsageHasTokens(result.usage) || result.imageCount > 0) {
+				// Preserve observed billing evidence on a non-replayable read
+				// failure. Never bind a continuation or report a successful turn.
+				streamErr = handleErr
+			} else if handleErr != nil {
 				if retryBody, fallbackModel, retry := s.applyOpenAIPassthroughCompactFallbackFromSignal(
 					c, account, requestedModel, body, handleErr, compactModelFallbackRetried, resp,
 				); retry {
@@ -477,6 +519,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				return nil, handleErr
 			}
 			usage = result.usage
+			clientDisconnected = result.clientDisconnect
 			firstTokenMs = result.firstTokenMs
 			upstreamFirstEventMs = result.upstreamFirstEventMs
 			responseID = strings.TrimSpace(result.responseID)
@@ -513,7 +556,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	}
 	defer func() { _ = resp.Body.Close() }()
 	serviceTier := extractOpenAIServiceTierFromBody(body)
-	s.bindHTTPResponseAccount(ctx, c, account, responseID)
+	if streamErr == nil {
+		s.bindHTTPResponseAccount(ctx, c, account, responseID)
+	}
 
 	// 排除 spark 影子:其 codex_* 仅由 QueryUsage(/wham/usage bengalfox)更新(外审第7轮 P1)。
 	if !account.IsShadow() {
@@ -545,6 +590,8 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		Duration:                      time.Since(startTime),
 		FirstTokenMs:                  firstTokenMs,
 		UpstreamFirstEventMs:          upstreamFirstEventMs,
+		ClientDisconnect:              clientDisconnected,
+		streamReadIncomplete:          streamErr != nil,
 	}
 	if imageCount > 0 {
 		forwardResult.ImageCount = imageCount
@@ -553,7 +600,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		forwardResult.ImageOutputSizes = imageOutputSizes
 		forwardResult.BillingModel = imageBillingModel
 	}
-	return forwardResult, nil
+	return forwardResult, streamErr
 }
 
 func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
@@ -1255,6 +1302,7 @@ type openaiStreamingResultPassthrough struct {
 	responseID           string
 	imageCount           int
 	imageOutputSizes     []string
+	clientDisconnect     bool
 }
 
 type openaiNonStreamingResultPassthrough struct {
@@ -1994,25 +2042,31 @@ func (s *OpenAIGatewayService) handleOpenAIStreamTerminalAccountSideEffects(
 	canonicalModel ...string,
 ) (int, bool) {
 	statusCode := openAIStreamFailureStatus(payload, message)
+	ctx := context.Background()
+	if c != nil && c.Request != nil {
+		ctx = c.Request.Context()
+	}
+	model := firstNonEmpty(canonicalModel...)
+	if model == "" {
+		model = firstNonEmpty(gjson.GetBytes(payload, "model").String(), gjson.GetBytes(payload, "response.model").String())
+	}
 	if statusCode == http.StatusServiceUnavailable && (account == nil || account.Platform != PlatformOpenAI) {
 		return statusCode, false
 	}
+	// Failures without a built-in account policy below still honor the
+	// administrator's temp-unschedulable rules, as their HTTP counterparts do.
 	switch statusCode {
 	case http.StatusForbidden:
 		if !openAIStream403AccountFailure(payload, message) {
-			return statusCode, false
+			return statusCode, s.applyOpenAIStreamFailureTempUnschedRules(ctx, account, statusCode, payload, model)
 		}
 		fallthrough
 	case http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusServiceUnavailable, 529:
-		ctx := context.Background()
-		if c != nil && c.Request != nil {
-			ctx = c.Request.Context()
-		}
-		model := firstNonEmpty(canonicalModel...)
-		if model == "" {
-			model = firstNonEmpty(gjson.GetBytes(payload, "model").String(), gjson.GetBytes(payload, "response.model").String())
-		}
 		accountHeaders := headers
+		if statusCode == http.StatusServiceUnavailable {
+			// 保留 503 供池重试判定；规则只检查上游错误，不匹配响应正文或用户指令。
+			payload = openAICapacityShedRuleBody(payload)
+		}
 		if statusCode == http.StatusTooManyRequests {
 			// 普通模型的流式 429 不能继承外层 HTTP 200 的全局 quota 快照；
 			// 只有 OAuth/SetupToken 的 Spark 配额 429 才需要保留 headers 读取明确的 5h/7d reset。
@@ -2020,8 +2074,43 @@ func (s *OpenAIGatewayService) handleOpenAIStreamTerminalAccountSideEffects(
 		}
 		return statusCode, s.handleOpenAIAccountUpstreamError(ctx, account, statusCode, accountHeaders, payload, model)
 	default:
-		return statusCode, false
+		return statusCode, s.applyOpenAIStreamFailureTempUnschedRules(ctx, account, statusCode, payload, model)
 	}
+}
+
+// openAIStreamUpstreamErrorStatus returns the upstream HTTP error status an
+// in-band error / response.failed event carries explicitly, or 0 if it has none.
+func openAIStreamUpstreamErrorStatus(payload []byte) int {
+	for _, path := range openAIStreamErrorStatusPaths {
+		if status := int(gjson.GetBytes(payload, path).Int()); status >= 400 && status <= 599 {
+			return status
+		}
+	}
+	return 0
+}
+
+// applyOpenAIStreamFailureTempUnschedRules evaluates the account's
+// temp-unschedulable rules for an in-band stream failure that the built-in
+// terminal policy leaves alone. Like RateLimitService.HandleUpstreamError it
+// prefers explicit rules (pool mode included) and respects custom error codes.
+// Rules match the upstream status the event reports, else the mapped status,
+// and only the error fields, never response output or instructions.
+func (s *OpenAIGatewayService) applyOpenAIStreamFailureTempUnschedRules(ctx context.Context, account *Account, mappedStatus int, payload []byte, model string) bool {
+	if s == nil || s.rateLimitService == nil || account == nil || !account.IsTempUnschedulableEnabled() {
+		return false
+	}
+	statusCode := openAIStreamUpstreamErrorStatus(payload)
+	if statusCode == 0 {
+		statusCode = mappedStatus
+	}
+	ruleBody := openAICapacityShedRuleBody(payload)
+	if !account.ShouldHandleErrorCode(statusCode) || !tempUnschedRulesApply(account, statusCode, ruleBody, model) {
+		return false
+	}
+	stateCtx, cancel := openAIAccountStateContext(ctx)
+	defer cancel()
+	stateCtx = withTempUnschedulableModel(stateCtx, []string{model})
+	return s.rateLimitService.tryTempUnschedulable(stateCtx, account, statusCode, ruleBody, model)
 }
 
 func openAIStreamFailedEventRetryableOnSameAccount(account *Account, payload []byte, message string) bool {
@@ -2228,6 +2317,36 @@ func (s *OpenAIGatewayService) nonStreamingTerminalFailureFailover(
 	return s.newOpenAIStreamFailoverErrorWithModel(c, account, passthrough, upstreamRequestID, payload, message, firstNonEmpty(canonicalModel...), headers)
 }
 
+type openAIPassthroughTiming struct {
+	idle, heartbeat, firstOutput time.Duration
+}
+
+func (s *OpenAIGatewayService) openAIPassthroughStreamTiming(account *Account, effort *string, image bool) openAIPassthroughTiming {
+	var timing openAIPassthroughTiming
+	if s.cfg == nil {
+		return timing
+	}
+	if image {
+		timing.idle = s.openAIImageStreamDataInterval()
+		timing.heartbeat = s.openAIImageStreamKeepaliveInterval()
+	} else {
+		timing.idle = time.Duration(s.cfg.Gateway.StreamDataIntervalTimeout) * time.Second
+		timing.heartbeat = time.Duration(s.cfg.Gateway.StreamKeepaliveInterval) * time.Second
+	}
+	if account != nil && account.Platform == PlatformOpenAI {
+		reasoning := ""
+		if effort != nil {
+			reasoning = *effort
+		}
+		timing.firstOutput = s.openAIFirstOutputTimeout(reasoning)
+	}
+	return timing
+}
+
+func isOpenAISSETimeout(err error) bool {
+	return errors.Is(err, errOpenAISSEIdle) || errors.Is(err, errOpenAISSEFirstOutput)
+}
+
 func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	ctx context.Context,
 	resp *http.Response,
@@ -2237,25 +2356,42 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	originalModel string,
 	mappedModel string,
 ) (*openaiStreamingResultPassthrough, error) {
+	return s.handleStreamingResponsePassthroughWithTiming(ctx, resp, c, account, startTime, originalModel, mappedModel,
+		s.openAIPassthroughStreamTiming(account, nil, false))
+}
+
+func (s *OpenAIGatewayService) handleStreamingResponsePassthroughWithTiming(
+	ctx context.Context,
+	resp *http.Response,
+	c *gin.Context,
+	account *Account,
+	startTime time.Time,
+	originalModel string,
+	mappedModel string,
+	timing openAIPassthroughTiming,
+) (*openaiStreamingResultPassthrough, error) {
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
 		observer = beginUpstreamResponseModelObservation(c)
 	}
-	writeOpenAIPassthroughResponseHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
-
-	// SSE headers
-	c.Header("Content-Type", "text/event-stream")
-	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
-	c.Header("X-Accel-Buffering", "no")
-	if v := resp.Header.Get("x-request-id"); v != "" {
-		c.Header("x-request-id", v)
-	}
-
 	w := c.Writer
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		return nil, errors.New("streaming not supported")
+	// An early failure may switch accounts. Only expose attempt-specific
+	// headers when actually delivering that attempt, never on a heartbeat.
+	commitHeaders := func(includeUpstream bool) {
+		if w.Written() {
+			return
+		}
+		if includeUpstream {
+			writeOpenAIPassthroughResponseHeaders(w.Header(), resp.Header, s.responseHeaderFilter)
+			s.noteStagedOpenAICodexTurnStateCommitted(c, account, w.Header())
+			if v := resp.Header.Get("x-request-id"); v != "" {
+				c.Header("x-request-id", v)
+			}
+		}
+		c.Header("Content-Type", "text/event-stream")
+		c.Header("Cache-Control", "no-cache")
+		c.Header("Connection", "keep-alive")
+		c.Header("X-Accel-Buffering", "no")
 	}
 
 	usage := &OpenAIUsage{}
@@ -2286,46 +2422,38 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	// upstream created_at so a synthesized response.failed matches the stream.
 	var createdAtTracker responsesCreatedAtStamper
 	upstreamRequestID := strings.TrimSpace(resp.Header.Get("x-request-id"))
-	// pendingLines 在首个可见输出前保留前导事件，确保无输出失败仍可安全 failover。
-	pendingLines := make([]string, 0, 8)
+	// Keep pre-output metadata private until an attempt can be committed.
+	var pendingLines bytes.Buffer
 
-	// ── 首个可见输出之前的下游 keepalive ──────────────────────────────────
-	//
-	// 与 Forward 路径同源的问题。openai_gateway_response_handling.go 里那句注释
-	// 说得最清楚：
-	//
-	//   "Track downstream writes separately from upstream reads: pre-output
-	//    failover can buffer response.created / response.in_progress, so
-	//    keepalive must be based on downstream idle time."
-	//
-	// 上面的 pendingLines 正是同一种缓冲：首个可见输出到来之前，下游【一个字节
-	// 都收不到】—— 连 HTTP 响应头都不会提交（gin 的 ResponseWriter 直到首次写入
-	// 才发送 header）。Forward 路径为此加了心跳，透传路径漏了。
-	//
-	// 推理模型在首个可见输出前思考数百秒是常态，于是中间层代理会按空闲超时把
-	// 连接判死。这不是假设：某生产部署实测 12 小时内 44 个 /v1/responses 请求在
-	// 600~900s 才产出首个可见输出（每个 3~5 万 output token，上游其实算完了），
-	// 全部被中间 nginx 的 proxy_read_timeout(600s) 判超时回 504，用户一个字没拿到。
-	//
-	// 心跳写出的 SSE 注释同时做到三件事：
-	//   1. 提交 HTTP 响应头，让下游知道连接活着；
-	//   2. 刷新中间层的空闲超时（proxy_read_timeout 衡量的是两次读之间的间隔，
-	//      不是请求总时长），长推理因此不再被误杀；
-	//   3. 不写出任何 pendingLines、不泄露账号相关的头，
-	//      且心跳字节已由 OpenAICompactKeepaliveAdjustedWrittenSize 排除，
-	//      所以 pre-output failover 的能力完全不受影响（#3887 的记账在此复用）。
-	//
-	// 用 startOpenAISSEKeepalive 而不是 StartOpenAICompactSSEKeepalive：后者会检查
-	// compact 标记，而这里是普通 /v1/responses 透传。走到这一行时上游已回
-	// text/event-stream、SSE 响应头也已设好，处于流式上下文是确定的。
-	stopKeepalive := func() {}
-	if s.cfg != nil && s.cfg.Gateway.StreamKeepaliveInterval > 0 {
-		stopKeepalive = startOpenAISSEKeepalive(c,
-			time.Duration(s.cfg.Gateway.StreamKeepaliveInterval)*time.Second)
+	// A write failure can precede HTTP cancellation. Either starts a total
+	// drain budget, even for transports that only implement io.ReadCloser.
+	clientCtx, disconnect := context.WithCancel(ctx)
+	defer disconnect()
+	readCtx, releaseRead := pkghttputil.NewUpstreamAttemptContext(pkghttputil.DetachUpstreamContext(clientCtx), timing.idle)
+	defer releaseRead()
+	markDisconnected := func() {
+		clientDisconnected = true
+		disconnect()
 	}
-	// 任何返回路径都要停拍。Stop 与心跳 goroutine 之间有互斥锁，
-	// 返回后不会再有字节写出。
-	defer stopKeepalive()
+	var heartbeatCh <-chan time.Time
+	if timing.heartbeat > 0 {
+		ticker := time.NewTicker(timing.heartbeat)
+		defer ticker.Stop()
+		heartbeatCh = ticker.C
+	}
+	heartbeat := func() {
+		if clientCtx.Err() != nil || clientOutputStarted || failureDelivered {
+			return
+		}
+		commitHeaders(false)
+		n, err := w.Write([]byte(": keepalive\n\n"))
+		recordOpenAIStreamKeepaliveBytes(c, n)
+		if err != nil {
+			markDisconnected()
+			return
+		}
+		w.Flush()
+	}
 	// flushPending 表示已写入但未到 SSE 空行边界的脏状态；defer 兜底函数退出前的残留，断连后不再 Flush。
 	flushPending := false
 	pendingSSEEventType := ""
@@ -2333,19 +2461,19 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		if clientDisconnected || !flushPending {
 			return
 		}
-		flusher.Flush()
+		w.Flush()
 		flushPending = false
 	}
 	defer flushPendingOutput()
 	writePendingLines := func() bool {
-		for _, pending := range pendingLines {
-			if _, err := fmt.Fprintln(w, pending); err != nil {
-				clientDisconnected = true
-				logger.LegacyPrintf("service.openai_gateway", "[OpenAI passthrough] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
+		commitHeaders(true)
+		if pendingLines.Len() > 0 {
+			if _, err := pendingLines.WriteTo(w); err != nil {
+				markDisconnected()
 				return false
 			}
+			pendingLines = bytes.Buffer{}
 		}
-		pendingLines = pendingLines[:0]
 		return true
 	}
 	ensureResponseFailedTerminal := func() {
@@ -2368,7 +2496,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			return
 		}
 		if _, err := fmt.Fprint(w, buildOpenAIResponseFailedSSE(responseID, originalModel, createdAtTracker.Value(), bareErrorPayload, failedMessage)); err != nil {
-			clientDisconnected = true
+			markDisconnected()
 			return
 		}
 		clientOutputStarted = true
@@ -2377,16 +2505,17 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		flushPendingOutput()
 	}
 
-	scanner := bufio.NewScanner(resp.Body)
 	maxLineSize := defaultMaxLineSize
 	if s.cfg != nil && s.cfg.Gateway.MaxLineSize > 0 {
 		maxLineSize = s.cfg.Gateway.MaxLineSize
 	}
-	scanBuf := getSSEScannerBuf64K()
-	scanner.Buffer(scanBuf[:0], maxLineSize)
-	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
-	defer putSSEScannerBuf64K(scanBuf)
-	documentScanner := newOpenAISSEJSONDocumentScanner(scanner)
+	documentScanner := newOpenAISSEReadPump(resp.Body, maxLineSize, s.cfg)
+	// The pump now owns the body, including during compact fallback cleanup.
+	resp.Body = http.NoBody
+	defer documentScanner.Close()
+	if timing.firstOutput > 0 {
+		documentScanner.firstOutputDeadline = startTime.Add(timing.firstOutput)
+	}
 
 	needModelReplace := strings.TrimSpace(originalModel) != "" && strings.TrimSpace(mappedModel) != "" && strings.TrimSpace(originalModel) != strings.TrimSpace(mappedModel)
 	recordUpstreamFirstEvent := func() {
@@ -2405,10 +2534,15 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			responseID:           responseID,
 			imageCount:           imageCounter.Count(),
 			imageOutputSizes:     imageCounter.Sizes(),
+			clientDisconnect:     clientDisconnected,
 		}
 	}
 
-	for documentScanner.Scan() {
+	for documentScanner.Next(readCtx, timing.idle, heartbeatCh, heartbeat) {
+		if clientCtx.Err() != nil {
+			clientDisconnected = true
+			heartbeatCh = nil
+		}
 		line := documentScanner.Text()
 		if eventType, ok := extractOpenAISSEEventLine(line); ok {
 			pendingSSEEventType = eventType
@@ -2496,7 +2630,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 						UpstreamOutTok: usage.OutputTokens,
 					})
 				}
-				outputStarted := openAIStreamClientOutputStarted(c, clientOutputStarted)
+				outputStarted := clientDisconnected || openAIStreamClientOutputStarted(c, clientOutputStarted)
 				if !outputStarted && !cyberHit {
 					if compactErr := newOpenAICompactFallbackSignal(c, dataBytes, failedMessage); compactErr != nil {
 						return resultWithUsage(), compactErr
@@ -2585,7 +2719,13 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			if (eventType == "response.completed" || eventType == "response.done") &&
 				!sawFailedEvent && !semanticOutputSeen && !clientOutputStarted &&
 				openAIResponsesCompletedEventIsEmpty(dataBytes, usage) {
+				if clientDisconnected {
+					return resultWithUsage(), errors.New("empty upstream completion after client disconnect")
+				}
 				return resultWithUsage(), newOpenAIResponsesEmptyCompletedFailoverError(c, account, upstreamRequestID)
+			}
+			if openAIStreamDataStartsSemanticTTFT(trimmedData, eventType) || (sawTerminalEvent && eventType != "error") {
+				documentScanner.firstOutputDeadline = time.Time{}
 			}
 			if firstTokenMs == nil && openAIStreamDataStartsTTFT(trimmedData, eventType, forceFlushFailedEvent, ttftMode) {
 				ms := int(time.Since(startTime).Milliseconds())
@@ -2604,21 +2744,21 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 
 		if !clientDisconnected && !failureDelivered && !suppressCurrentEvent {
 			if !clientOutputStarted && !lineStartsClientOutput {
-				pendingLines = append(pendingLines, line)
+				if len(line)+1 > openAIFirstOutputStageMaxBytes-pendingLines.Len() {
+					return resultWithUsage(), errOpenAIFirstOutputStageLimit
+				}
+				pendingLines.WriteString(line)
+				pendingLines.WriteByte('\n')
 				continue
 			}
-			// 真实输出开始，心跳的使命结束。停拍是幂等的，且会与心跳 goroutine
-			// 建立 happens-before —— 之后 ResponseWriter 由本循环独占。
 			if !clientOutputStarted {
-				stopKeepalive()
-			}
-			if !clientOutputStarted && len(pendingLines) > 0 {
+				heartbeatCh = nil
 				if !writePendingLines() {
 					continue
 				}
 			}
 			if _, err := fmt.Fprintln(w, line); err != nil {
-				clientDisconnected = true
+				markDisconnected()
 				logger.LegacyPrintf("service.openai_gateway", "[OpenAI passthrough] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
 			} else {
 				clientOutputStarted = true
@@ -2641,6 +2781,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			break
 		}
 	}
+	if clientCtx.Err() != nil {
+		clientDisconnected = true
+	}
 	ensureResponseFailedTerminal()
 	if err := documentScanner.Err(); err != nil {
 		if (sawDone || sawTerminalEvent) && !sawFailedEvent {
@@ -2650,6 +2793,35 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		if sawFailedEvent {
 			return resultWithUsage(), fmt.Errorf("upstream response failed: %s", failedMessage)
 		}
+		if isOpenAISSETimeout(err) {
+			// The request has been sent. A local timer is not proof that
+			// generation did not start. Do not retry or synthesize success.
+			if !clientDisconnected {
+				kind := "stream_idle_timeout"
+				if errors.Is(err, errOpenAISSEFirstOutput) {
+					kind = "first_output_timeout"
+				}
+				s.recordOpenAIStreamUpstreamError(c, account, true, upstreamRequestID, kind, nil, err.Error())
+				commitHeaders(false)
+				failure := buildOpenAIResponseFailedSSE(responseID, originalModel, createdAtTracker.Value(), nil,
+					"Upstream stream timed out")
+				if flushPending {
+					// Terminate an already written data line before the failure.
+					failure = "\n" + failure
+				}
+				if _, writeErr := w.Write([]byte(failure)); writeErr != nil {
+					markDisconnected()
+				} else {
+					MarkResponseCommitted(c)
+					flushPending = true
+					flushPendingOutput()
+				}
+			}
+			return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", err)
+		}
+		if errors.Is(err, errOpenAISSEPanic) {
+			return resultWithUsage(), err
+		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", err)
 		}
@@ -2657,7 +2829,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			logger.LegacyPrintf("service.openai_gateway", "[OpenAI passthrough] SSE line too long: account=%d max_size=%d error=%v", account.ID, maxLineSize, err)
 			return resultWithUsage(), err
 		}
-		if !openAIStreamClientOutputStarted(c, clientOutputStarted) {
+		if !clientDisconnected && !openAIStreamClientOutputStarted(c, clientOutputStarted) {
 			msg := "OpenAI stream disconnected before completion"
 			if errText := strings.TrimSpace(err.Error()); errText != "" {
 				msg += ": " + errText
@@ -2680,7 +2852,10 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	if sawFailedEvent {
 		return resultWithUsage(), fmt.Errorf("upstream response failed: %s", failedMessage)
 	}
-	if !clientDisconnected && !sawDone && !sawTerminalEvent && ctx.Err() == nil {
+	if !sawDone && !sawTerminalEvent {
+		if clientDisconnected {
+			return resultWithUsage(), errors.New("stream usage incomplete after disconnect: missing terminal event")
+		}
 		logger.FromContext(ctx).With(
 			zap.String("component", "service.openai_gateway"),
 			zap.Int64("account_id", account.ID),

@@ -31,7 +31,7 @@ func TestRewardBudgetTransactionAndBoundary(t *testing.T) {
 		want   error
 	}{{0.10, nil}, {0.10000001, ErrRewardBudget}} {
 		mock.ExpectExec("DO 0").WillReturnResult(sqlmock.NewResult(0, 0))
-		mock.ExpectQuery("SELECT COALESCE").WithArgs(c.AppID, start, start.Add(24*time.Hour)).WillReturnRows(sqlmock.NewRows([]string{"spent"}).AddRow("0.20000000"))
+		mock.ExpectQuery("SELECT COALESCE").WithArgs(start, start.Add(24*time.Hour)).WillReturnRows(sqlmock.NewRows([]string{"spent"}).AddRow("0.20000000"))
 		require.ErrorIs(t, checkRewardBudget(ctx, tx, c, test.amount, now), test.want)
 	}
 	mock.ExpectRollback()

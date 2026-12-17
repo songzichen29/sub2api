@@ -135,6 +135,9 @@ func buildProxyKey(protocol, host string, port int, username, password string) s
 }
 
 func (h *AccountHandler) ExportData(c *gin.Context) {
+	if !applyAccountChannelTagFilter(c) {
+		return
+	}
 	ctx := c.Request.Context()
 
 	selectedIDs, err := parseAccountIDs(c)
@@ -600,9 +603,19 @@ func (h *AccountHandler) resolveExportAccounts(ctx context.Context, ids []int64,
 			return nil, err
 		}
 		out := make([]service.Account, 0, len(accounts))
+		tagID, filterTag := service.AccountChannelTagFilter(ctx)
 		for _, acc := range accounts {
 			if acc == nil {
 				continue
+			}
+			if filterTag {
+				current := adminAccountChannelTagID(ctx, acc)
+				if current == nil {
+					return nil, service.ErrChannelTagDenied
+				}
+				if *current != tagID {
+					continue
+				}
 			}
 			out = append(out, *acc)
 		}

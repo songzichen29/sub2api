@@ -16,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 )
 
@@ -288,6 +289,14 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	return resp, nil
 }
 
+func isRawChatCompletionsErrorPayload(payload []byte) bool {
+	if !gjson.ValidBytes(payload) {
+		return false
+	}
+	upstreamError := gjson.GetBytes(payload, "error")
+	return (upstreamError.Exists() && upstreamError.Type != gjson.Null) || gjson.GetBytes(payload, "type").String() == "error"
+}
+
 // ccStreamScanState 是 scanCCStream 返回的读取状态快照。
 type ccStreamScanState struct {
 	// Usage 为 include_usage chunk 中最近一次出现的用量（上游可能重复发送，
@@ -296,49 +305,58 @@ type ccStreamScanState struct {
 	// FirstTokenMs 为首个实际输出 chunk（排除 usage-only chunk）的到达时延。
 	FirstTokenMs *int
 	// SawDone 表示上游发出了 [DONE] 哨兵。
-	SawDone bool
-	// Err 为 scanner 读错误（客户端 context 取消不属于此类，会原样带出）。
-	// 非 nil 时调用方必须跳过 finalize 并返回 usage-incomplete 错误，避免
-	// 把上游截断伪装成正常收尾。
+	SawDone         bool
+	SawFinishReason bool
+	SawOutput       bool
+	// ErrorPayload is retained only for the existing sanitized Ops error recorder.
+	ErrorPayload []byte
+	// Err includes read failures, idle timeouts, malformed/error events and missing
+	// output or completion. Callers must skip successful finalization when it is non-nil.
 	Err error
 }
 
 // scanCCStream 驱动两条 CC 回退路径共享的 SSE 读循环：提取 data 行、在 [DONE]
 // 哨兵处停止、保留最新 usage、记录首 token 时延，并把每个解析成功的 chunk 交给
-// emit 回调做各自的协议转换与写出。读错误按既有约定过滤 context 取消类噪声后
-// 记入 Warn 日志。account 与 upstreamModel 用于在解析成 chunk 之前对原始 SSE 行
-// 做 Ollama Cloud DeepSeek reasoning 归一化（未命中时字节级透传，语义等同不挂）。
+// emit 回调做各自的协议转换与写出。由调用方在排除客户端断开后记录失败。
 func (s *OpenAIGatewayService) scanCCStream(
 	c *gin.Context,
 	resp *http.Response,
 	account *Account,
 	upstreamModel string,
-	logPrefix string,
-	requestID string,
+	clientProtocol string,
 	startTime time.Time,
 	emit func(*apicompat.ChatCompletionsChunk),
 ) ccStreamScanState {
 	var st ccStreamScanState
+	var explicitIncomplete bool
+	var eventType string
 
 	scanner := s.newUpstreamSSEScanner(resp.Body)
-	for scanner.Scan() {
-		line := scanner.Text()
+	// handleLine 处理一行上游 SSE；返回 true 表示读到 [DONE] 哨兵或发生错误，停止读取。
+	handleLine := func(line string) bool {
+		if line == "" {
+			eventType = ""
+		}
+		if strings.HasPrefix(line, "event:") {
+			eventType = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+			return false
+		}
 		// Ollama Cloud DeepSeek 出站：在解析成 chunk 之前把 reasoning/thinking 归一化
 		// 成 reasoning_content，让协议转换器看到与官方 DeepSeek 完全一致的形态。
 		line = applyRawChatCompletionsReasoningCompatSSELine(account, upstreamModel, line)
 		payload, ok := extractOpenAISSEDataLine(line)
 		if !ok {
-			continue
+			return false
 		}
 		payload = strings.TrimSpace(payload)
 		if payload == "" {
-			continue
+			return false
 		}
 		if payload == "[DONE]" {
 			st.SawDone = true
-			break
+			return true
 		}
-		// 观察上游 CC chunk 回显的 model / service_tier（计费以回显为准）。
+		// 记录上游 CC chunk 回显的模型和档位，供本机计费规则判定。
 		// CC chunk 无 type 字段，按 untyped payload 观察（上游约束：只有终止
 		// 事件与无类型 body 报告实际处理档位）。
 		if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
@@ -348,32 +366,141 @@ func (s *OpenAIGatewayService) scanCCStream(
 		if u := extractCCStreamUsage(payload); u != nil {
 			st.Usage = *u
 		}
+		// Error envelopes are valid JSON but not ChatCompletionsChunk values:
+		// unmarshalling alone would silently discard their error fields.
+		if isRawChatCompletionsErrorPayload([]byte(payload)) ||
+			gjson.Get(payload, "type").String() == "response.failed" ||
+			eventType == "error" || eventType == "response.failed" {
+			st.ErrorPayload = []byte(payload)
+			st.Err = errOpenAIUpstreamStreamError
+			return true
+		}
 
 		var chunk apicompat.ChatCompletionsChunk
 		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
-			logger.L().Warn(logPrefix+": failed to parse chat stream chunk",
-				zap.Error(err),
-				zap.String("request_id", requestID),
-			)
-			continue
+			st.Err = fmt.Errorf("%w: %w", errOpenAIUpstreamInvalidStream, err)
+			return true
 		}
-		if st.FirstTokenMs == nil && !isOpenAIChatUsageOnlyStreamChunk(payload) && chatChunkStartsResponsesOutput(&chunk) {
-			ms := int(time.Since(startTime).Milliseconds())
-			st.FirstTokenMs = &ms
+		for _, choice := range chunk.Choices {
+			if choice.FinishReason != nil && strings.TrimSpace(*choice.FinishReason) != "" {
+				st.SawFinishReason = true
+				// Explicit generation limits/filtering keep their existing protocol
+				// semantics, including when no content preceded the finish reason.
+				explicitIncomplete = explicitIncomplete || *choice.FinishReason == "length" || *choice.FinishReason == "content_filter"
+			}
+		}
+		if chatChunkStartsOutput(&chunk, clientProtocol) {
+			st.SawOutput = true
+			if st.FirstTokenMs == nil {
+				ms := int(time.Since(startTime).Milliseconds())
+				st.FirstTokenMs = &ms
+			}
 		}
 		emit(&chunk)
+		return false
 	}
 
-	if err := scanner.Err(); err != nil {
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			logger.L().Warn(logPrefix+": stream read error",
-				zap.Error(err),
-				zap.String("request_id", requestID),
-			)
+	// 读间隔上限：上游返回 200 后挂住 SSE（不发数据也不断连）时结束读取，
+	// 与原生 Responses / Chat 流路径共用 gateway.stream_data_interval_timeout。
+	streamInterval := anthropicNativeStreamInterval(s.cfg)
+	if streamInterval <= 0 {
+		for scanner.Scan() {
+			if handleLine(scanner.Text()) {
+				break
+			}
 		}
-		st.Err = err
+		if st.Err == nil {
+			st.Err = scanner.Err()
+		}
+	} else {
+		pump := newAnthropicNativeLinePump(scanner, streamInterval, s.cfg)
+		defer pump.stop()
+		for {
+			line, rerr := pump.next()
+			if rerr != nil {
+				if !errors.Is(rerr, io.EOF) {
+					st.Err = rerr
+				}
+				break
+			}
+			if handleLine(line) {
+				break
+			}
+		}
+	}
+
+	if errors.Is(st.Err, errAnthropicNativeStreamIdle) {
+		// 关闭上游连接，解除泵 goroutine 阻塞的读并归还连接池位。
+		_ = resp.Body.Close()
+	}
+	if st.Err == nil {
+		switch {
+		case !st.SawDone && !st.SawFinishReason:
+			// Some providers attach cumulative usage to ordinary chunks; usage
+			// alone must not turn a clean EOF into a successful completion.
+			st.Err = ErrOpenAIUpstreamStreamTruncated
+		case !st.SawOutput && !explicitIncomplete:
+			st.Err = errOpenAIUpstreamEmptyResponse
+		}
 	}
 	return st
+}
+
+// ccStreamFailure preserves partial usage and gives both protocol handlers a
+// typed failure they can terminate explicitly. It does not replay a request
+// whose upstream may already have generated or billed tokens.
+func (s *OpenAIGatewayService) ccStreamFailure(
+	c *gin.Context,
+	account *Account,
+	resp *http.Response,
+	st *ccStreamScanState,
+	clientDisconnected bool,
+	logPrefix, upstreamModel string,
+) (error, bool) {
+	var clientErr error
+	if c != nil && c.Request != nil {
+		clientErr = c.Request.Context().Err()
+	}
+	if clientDisconnected || clientErr != nil {
+		if clientErr == nil {
+			clientErr = context.Canceled
+		}
+		return fmt.Errorf("stream usage incomplete: %w", clientErr), true
+	}
+	if st.Err == nil {
+		return nil, false
+	}
+	// A read timeout/cancellation while the downstream request is still active
+	// is an upstream failure. Only actual client departure above suppresses it.
+	requestID := resp.Header.Get("x-request-id")
+	message := st.Err.Error()
+	if len(st.ErrorPayload) > 0 {
+		message = extractOpenAISSEErrorMessage(st.ErrorPayload)
+	}
+	s.recordOpenAIStreamUpstreamError(c, account, false, requestID, "http_error", st.ErrorPayload, message)
+	fields := []zap.Field{
+		zap.Error(st.Err),
+		zap.String("upstream_request_id", requestID),
+		zap.String("upstream_model", upstreamModel),
+		zap.Bool("saw_done", st.SawDone),
+		zap.Bool("saw_finish_reason", st.SawFinishReason),
+		zap.Bool("saw_output", st.SawOutput),
+	}
+	if account != nil {
+		fields = append(fields, zap.Int64("account_id", account.ID))
+	}
+	log := logger.L()
+	if c != nil && c.Request != nil {
+		log = logger.FromContext(c.Request.Context())
+		if errors.Is(st.Err, errAnthropicNativeStreamIdle) {
+			fields = append(fields, zap.Duration("interval", anthropicNativeStreamInterval(s.cfg)))
+			if s.rateLimitService != nil {
+				s.rateLimitService.HandleStreamTimeout(c.Request.Context(), account, upstreamModel)
+			}
+		}
+	}
+	log.Warn(logPrefix+": upstream stream failed", fields...)
+	return newOpenAIUpstreamStreamReadError(st.Err), false
 }
 
 // logCCStreamMissingDoneSentinel 记录"上游未发 [DONE] 哨兵即结束"的 debug 日志。

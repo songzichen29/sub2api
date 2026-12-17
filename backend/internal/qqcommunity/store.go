@@ -498,6 +498,10 @@ func (s *Service) reserveUsage(ctx context.Context, c Config, j Job, kind string
 }
 
 func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (string, error) {
+	return s.rewardForRecipient(ctx, c, j, kind, 0)
+}
+
+func (s *Service) rewardForRecipient(ctx context.Context, c Config, j Job, kind string, recipient int64) (string, error) {
 	if kind != "checkin" && kind != "invite" {
 		return "", errors.New("奖励类型不正确")
 	}
@@ -549,10 +553,6 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 		checkin = cfg
 		streakReward = cfg.streakReward()
 		streakDays = cfg.streakDays()
-		amount, err = randomCheckinAmount(cfg)
-		if err != nil {
-			return "", err
-		}
 	}
 	var userID int64
 	err = tx.QueryRowContext(ctx, `SELECT b.user_id FROM qqc_bindings b JOIN users u ON u.id=b.user_id WHERE b.app_id=$1 AND b.member_id=$2 AND u.status='active' AND u.deleted_at IS NULL`, c.AppID, j.MemberID).Scan(&userID)
@@ -589,6 +589,14 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 		if !eligible {
 			return detail, nil
 		}
+		tier, e := checkin.matchRewardTier(ctx, tx, userID, rewardAt, true, nil)
+		if e != nil {
+			return "", e
+		}
+		amount, err = randomCheckinAmount(checkin.rewardForTier(tier))
+		if err != nil {
+			return "", err
+		}
 		counted, _, err = checkin.checkCountingEligibility(ctx, tx, userID, rewardAt, true)
 		if err != nil {
 			return "", err
@@ -608,6 +616,9 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 		}
 		if err != nil {
 			return "", err
+		}
+		if recipient > 0 && recipient != userID {
+			return "", ErrBindingChanged
 		}
 		if userID == sourceUser {
 			return "本人邀请不计奖励。", nil

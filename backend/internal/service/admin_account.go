@@ -311,6 +311,7 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 	}
 	input := &CreateAccountInput{
 		Name:                  duplicateAccountName(source.Name),
+		ChannelTagID:          cloneAccountValuePointer(source.ChannelTagID),
 		Notes:                 cloneAccountValuePointer(source.Notes),
 		Tags:                  append([]string(nil), source.Tags...),
 		Platform:              source.Platform,
@@ -368,6 +369,9 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 	}
 	duplicate.AccountGroups = groups
 	duplicate.GroupIDs = groupIDs
+	AfterAccountCommit(ctx, func(context.Context) {
+		s.invalidateOpenAIVideoOptInCache()
+	})
 	return duplicate, nil
 }
 
@@ -563,6 +567,9 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		account.Extra[UpstreamBillingProbeEnabledExtraKey] = true
 		account.Extra[UpstreamBillingRateSyncEnabledExtraKey] = true
 	}
+	if input.ChannelTagID != nil && *input.ChannelTagID > 0 {
+		account.ChannelTagID = cloneAccountValuePointer(input.ChannelTagID)
+	}
 	groupSync := input.GroupSyncEnabled != nil && *input.GroupSyncEnabled
 	if groupSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {
 		return nil, ErrUpstreamBillingGroupSyncRequiresProbe
@@ -612,6 +619,9 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 }
 
 func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccountInput) (*Account, error) {
+	if err := validateAccountChannelTagEdit(ctx, input.ChannelTagID); err != nil {
+		return nil, err
+	}
 	if err := prepareSIWCCreate(ctx, input); err != nil {
 		return nil, err
 	}
@@ -700,6 +710,7 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	}
 
 	AfterAccountCommit(ctx, func(_ context.Context) {
+		s.invalidateOpenAIVideoOptInCache()
 		// OAuth 账号：创建后异步设置隐私。
 		// 使用 Ensure（幂等）而非 Force：新建账号 Extra 为空时效果相同，但更安全。
 		if account.Type == AccountTypeOAuth {
@@ -730,9 +741,15 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 }
 
 func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *UpdateAccountInput) (*Account, error) {
+	if err := validateAccountChannelTagEdit(ctx, input.ChannelTagID); err != nil {
+		return nil, err
+	}
 	account, err := s.accountRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if input.ChannelTagID != nil && account.IsCredentialShadow() {
+		return nil, infraerrors.BadRequest("CHANNEL_TAG_INHERITED", "影子账号的渠道标签跟随母账号，请修改母账号")
 	}
 	if err := prepareSIWCUpdate(ctx, account, input); err != nil {
 		return nil, err
@@ -1130,6 +1147,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	if updater != nil {
 		if err := updater.UpdateWithAccountBillingSettings(
 			ctx, account, AccountBillingSettingsUpdate{
+				ChannelTagID: input.ChannelTagID,
 				ProbeEnabled: requestedProbeEnabledUpdate, RateSyncEnabled: requestedRateSyncEnabledUpdate,
 				GroupSyncEnabled: groupSyncUpdate, RateMultiplier: input.RateMultiplier,
 				SetName: input.Name != "", SetNotes: input.Notes != nil,
@@ -1181,6 +1199,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	if err != nil {
 		return nil, err
 	}
+	AfterAccountCommit(ctx, func(context.Context) {
+		s.invalidateOpenAIVideoOptInCache()
+	})
 	return updated, nil
 }
 
@@ -1252,7 +1273,13 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 	if len(updates) == 0 {
 		return nil
 	}
-	return s.accountRepo.UpdateExtra(ctx, id, updates)
+	if err := s.accountRepo.UpdateExtra(ctx, id, updates); err != nil {
+		return err
+	}
+	AfterAccountCommit(ctx, func(context.Context) {
+		s.invalidateOpenAIVideoOptInCache()
+	})
+	return nil
 }
 
 // BulkUpdateAccounts updates multiple accounts in one request.
@@ -1353,14 +1380,15 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 			}
 		}
 	}
-	// 影子账号绝不持有凭据:批量更新携带凭据时,目标中不得含影子(外审 G5,与单账号
-	// UpdateAccount 守卫对齐)。覆盖显式 IDs 与 filter 解析出的 IDs(此处 AccountIDs 已解析完成)。
-	if len(input.Credentials) > 0 {
+	// SIWC 不允许批量变更凭据或视频桥接（含清除覆盖）；影子账号仍由母账号管理凭据。
+	_, videoBridge := input.Extra[CodexVideoReadBridgeExtraKey]
+	_, legacyVideoBridge := input.Extra[CodexVideoReadBridgeLegacyExtraKey]
+	if len(input.Credentials) > 0 || videoBridge || legacyVideoBridge {
 		for _, acc := range cachedTargets {
 			if acc.IsOpenAISIWC() {
 				return nil, infraerrors.BadRequest("SIWC_SINGLE_EDIT", "Edit SIWC accounts individually")
 			}
-			if acc != nil && acc.IsCredentialShadow() {
+			if len(input.Credentials) > 0 && acc != nil && acc.IsCredentialShadow() {
 				return nil, infraerrors.Newf(http.StatusBadRequest, "SPARK_SHADOW_NO_CREDENTIALS",
 					"spark shadow account %d cannot hold credentials; manage credentials on the parent account", acc.ID)
 			}
@@ -1605,6 +1633,9 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		result.Results = append(result.Results, BulkUpdateAccountResult{AccountID: id, Success: true})
 	}
 
+	AfterAccountCommit(ctx, func(context.Context) {
+		s.invalidateOpenAIVideoOptInCache()
+	})
 	return result, nil
 }
 
@@ -1681,6 +1712,12 @@ func (s *adminServiceImpl) resolveBulkUpdateTargetIDs(ctx context.Context, filte
 	}
 
 	groupID := int64(0)
+	if filters.ChannelTagID != nil {
+		if err := validateAccountChannelTagEdit(ctx, filters.ChannelTagID); err != nil {
+			return nil, err
+		}
+		ctx = WithAccountChannelTagFilter(ctx, *filters.ChannelTagID)
+	}
 	switch strings.TrimSpace(filters.Group) {
 	case "":
 	case "ungrouped":
@@ -1739,6 +1776,9 @@ func (s *adminServiceImpl) DeleteAccount(ctx context.Context, id int64) error {
 	if err := s.accountRepo.Delete(ctx, id); err != nil {
 		return err
 	}
+	AfterAccountCommit(ctx, func(context.Context) {
+		s.invalidateOpenAIVideoOptInCache()
+	})
 	return nil
 }
 
@@ -1786,12 +1826,19 @@ func (s *adminServiceImpl) ClearAccountError(ctx context.Context, id int64) (*Ac
 		if s.runtimeBlocker != nil {
 			s.runtimeBlocker.ClearAccountSchedulingBlock(id)
 		}
+		s.invalidateOpenAIVideoOptInCache()
 	})
 	return account, nil
 }
 
 func (s *adminServiceImpl) SetAccountError(ctx context.Context, id int64, errorMsg string) error {
-	return s.accountRepo.SetError(ctx, id, errorMsg)
+	if err := s.accountRepo.SetError(ctx, id, errorMsg); err != nil {
+		return err
+	}
+	AfterAccountCommit(ctx, func(context.Context) {
+		s.invalidateOpenAIVideoOptInCache()
+	})
+	return nil
 }
 
 func (s *adminServiceImpl) SetAccountSchedulable(ctx context.Context, id int64, schedulable bool) (*Account, error) {
@@ -1817,6 +1864,9 @@ func (s *adminServiceImpl) SetAccountSchedulable(ctx context.Context, id int64, 
 	if err != nil {
 		return nil, err
 	}
+	AfterAccountCommit(ctx, func(context.Context) {
+		s.invalidateOpenAIVideoOptInCache()
+	})
 	return updated, nil
 }
 
@@ -1919,6 +1969,7 @@ func (s *adminServiceImpl) CreateShadow(ctx context.Context, parentID int64, opt
 		Status:          StatusActive,
 		Credentials:     map[string]any{"model_mapping": defaultSparkShadowModelMapping()},
 		ParentAccountID: &parentID,
+		ChannelTagID:    cloneAccountValuePointer(parent.ChannelTagID),
 		QuotaDimension:  QuotaDimensionSpark,
 		ProxyID:         parent.ProxyID,
 		Priority:        priority,

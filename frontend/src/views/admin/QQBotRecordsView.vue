@@ -3,9 +3,9 @@
     <div class="workspace-page qq-workspace space-y-5">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div><h1 class="text-2xl font-semibold">{{ t('qqbot.workspace.records') }}</h1><p class="mt-2 text-sm text-gray-500">{{ t('qqbot.recordsHelp') }}</p></div>
-        <div class="flex gap-2"><button v-if="recordMode !== 'activities'" class="btn btn-secondary" :disabled="appLoading" data-testid="qq-records-refresh-app" @click="loadApp">{{ t('common.refresh') }}</button><RouterLink class="btn btn-secondary" :to="{ path: '/admin/qqbot/activities', query: { tab: activeTab } }">{{ t('qqbot.activitiesTitle') }}</RouterLink></div>
+        <div class="flex gap-2"><button v-if="recordMode !== 'activities'" class="btn btn-secondary" :disabled="appLoading" data-testid="qq-records-refresh-app" @click="loadApp">{{ t('common.refresh') }}</button><RouterLink class="btn btn-secondary" :to="{ path: '/admin/activities', query: { tab: activeTab } }">{{ t('qqbot.activitiesTitle') }}</RouterLink></div>
       </div>
-      <nav class="workspace-tabs"><RouterLink v-for="mode in recordModes" :key="mode" :to="{ query: { tab: mode } }" :aria-current="recordMode === mode ? 'page' : undefined">{{ t(`qqbot.workspace.${mode}`) }}</RouterLink></nav>
+      <nav v-if="route.name !== 'AdminActivityRecords'" class="workspace-tabs"><RouterLink v-for="mode in recordModes" :key="mode" :to="{ query: { tab: mode } }" :aria-current="recordMode === mode ? 'page' : undefined">{{ t(`qqbot.workspace.${mode}`) }}</RouterLink></nav>
       <p v-if="appError && recordMode !== 'activities'" role="alert" class="text-red-600">{{ appError }}</p>
       <QQChatDiagnostics v-if="recordMode === 'chat'" class="card p-5" :status="chatStatus" />
       <QQJobRecords v-else-if="recordMode === 'tasks' || recordMode === 'notifications'" :notifications="recordMode === 'notifications'" :app-id="appId" />
@@ -111,7 +111,7 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const recordModes = ['tasks', 'chat', 'notifications', 'moderation', 'activities'] as const
-const recordMode = computed(() => ['tasks', 'chat', 'notifications', 'moderation'].includes(String(route.query.tab || 'tasks')) ? String(route.query.tab || 'tasks') : 'activities')
+const recordMode = computed(() => route.name === 'AdminActivityRecords' ? 'activities' : ['tasks', 'chat', 'notifications', 'moderation'].includes(String(route.query.tab || 'tasks')) ? String(route.query.tab || 'tasks') : 'activities')
 const appId = ref(''), appLoading = ref(false), appError = ref('')
 const chatStatus = ref<QQChatRuntimeStatus>()
 let appRequest = 0

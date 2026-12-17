@@ -13,6 +13,24 @@
         <label class="space-y-1">{{ t('qqbot.minAmount') }}<input v-model.number="form.min_amount" data-testid="min-amount" type="number" min="0" max="1000" step="0.00000001" required class="input" /></label>
         <label class="space-y-1">{{ t('qqbot.maxAmount') }}<input v-model.number="form.max_amount" data-testid="max-amount" type="number" min="0" max="1000" step="0.00000001" required class="input" /></label>
       </div>
+      <section class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-semibold">{{ t('activities.rewardTiers') }}</h3>
+          <button type="button" class="btn btn-secondary btn-sm" :disabled="busy || (form.reward_tiers?.length ?? 0) >= 8" @click="addTier">{{ t('activities.addTier') }}</button>
+        </div>
+        <p class="text-sm text-gray-500 dark:text-dark-300">{{ t('activities.tierRule') }}</p>
+        <fieldset v-for="(tier, index) in form.reward_tiers" :key="index" :disabled="busy" class="space-y-3 border-l-2 border-primary-400 pl-4">
+          <div class="flex items-center justify-between">
+            <legend class="font-medium">{{ t('activities.rewardTier', { number: index + 1 }) }}</legend>
+            <button type="button" class="btn btn-danger btn-sm" @click="form.reward_tiers?.splice(index, 1)">{{ t('common.delete') }}</button>
+          </div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label>{{ t('qqbot.minAmount') }}<input v-model.number="tier.min_amount" class="input" type="number" min="0" max="1000" step="0.00000001" required /></label>
+            <label>{{ t('qqbot.maxAmount') }}<input v-model.number="tier.max_amount" class="input" type="number" min="0" max="1000" step="0.00000001" required /></label>
+          </div>
+          <QQBotCheckinEligibility v-model="tier.eligibility" tier :disabled="busy" />
+        </fieldset>
+      </section>
       <QQBotCheckinEligibility v-if="form.eligibility" v-model="form.eligibility" :disabled="busy" />
       <QQBotCheckinEligibility v-if="form.counting_eligibility" v-model="form.counting_eligibility" :disabled="busy" counting />
       <fieldset class="space-y-3 rounded-lg border p-4 dark:border-dark-700" :disabled="busy">
@@ -32,7 +50,7 @@
 </template>
 <script setup lang="ts">
 import QQBotCheckinEligibility from './QQBotCheckinEligibility.vue'
-import { validCheckinEligibility } from './checkinEligibility'
+import { validCheckinEligibility, newCheckinCondition } from './checkinEligibility'
 import { useQQDraft } from './useQQDraft'
 import { inject, onMounted, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -46,10 +64,20 @@ const { dirty, markSaved } = useQQDraft(form)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
+function addTier() {
+  if (!form.value) return
+  const tiers = form.value.reward_tiers ??= []
+  tiers.push({ min_amount: form.value.min_amount, max_amount: form.value.max_amount,
+    eligibility: { operator: 'and', groups: [{ operator: 'and', conditions: [newCheckinCondition()] }] } })
+}
 async function save() {
   if (!form.value || busy.value) return
   error.value = ''; notice.value = ''
   if (!Number.isFinite(form.value.min_amount) || !Number.isFinite(form.value.max_amount) || form.value.min_amount > form.value.max_amount) { error.value = t('qqbot.invalidRange'); return }
+  if (form.value.reward_tiers?.some(tier => !tier.eligibility.groups.length || !validCheckinEligibility(tier.eligibility) || tier.min_amount > tier.max_amount)) {
+    error.value = t('activities.invalidTier')
+    return
+  }
   if (!validCheckinEligibility(form.value.eligibility) || !validCheckinEligibility(form.value.counting_eligibility)) {
     error.value = t('qqbot.eligibility.invalid')
     return

@@ -107,9 +107,6 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 		return nil, fmt.Errorf("convert responses to chat completions: %w", err)
 	}
 
-	reasoningEffort := extractOpenAIReasoningEffortFromBody(body, upstreamModel, billingModel, originalModel)
-	// 国产模型默认 effort 补充：需要 mappedModel 判定，推迟到 billingModel 算出之后。
-	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, billingModel)
 	chatReq.Model = upstreamModel
 	if openai.GPT62ModelID(upstreamModel) != "" || openai.GPT63ModelID(upstreamModel) != "" {
 		chatReq.Temperature = nil
@@ -137,6 +134,10 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	// reasoning_content → reasoning）再 clamp max_tokens。
 	chatBody = applyRawChatCompletionsReasoningCompatRequest(account, upstreamModel, chatBody)
 	chatBody = clampOllamaCloudUpstreamMaxTokens(account, chatBody)
+	// Responses configuration_update items do not survive the Chat conversion.
+	// Read the serialized effort, retaining the original thinking hint for providers that use it.
+	reasoningEffort := extractOpenAIReasoningEffortFromBody(chatBody, upstreamModel, billingModel, originalModel)
+	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, billingModel)
 	// Keep the final outbound tier for usage-time reconciliation. A policy
 	// filter that removes the field therefore leaves this nil.
 	serviceTier := extractOpenAIServiceTierFromBody(chatBody)
@@ -271,13 +272,14 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 		c.Writer.Flush()
 	}
 
-	scan := s.scanCCStream(c, resp, account, upstreamModel, "openai responses chat fallback", requestID, startTime, func(chunk *apicompat.ChatCompletionsChunk) {
+	scan := s.scanCCStream(c, resp, account, upstreamModel, APIProtocolResponses, startTime, func(chunk *apicompat.ChatCompletionsChunk) {
 		events := apicompat.ChatCompletionsChunkToResponsesEvents(chunk, state)
 		s.cacheReasoningItemsFromEvents(events)
 		writeEvents(events)
 	})
 
-	if scan.Err != nil {
+	streamErr, clientDisconnected := s.ccStreamFailure(c, account, resp, &scan, clientDisconnected, "openai responses chat fallback", upstreamModel)
+	if streamErr != nil {
 		return &OpenAIForwardResult{
 			RequestID:                     requestID,
 			UpstreamHeaders:               resp.Header,
@@ -293,7 +295,8 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 			Stream:                        true,
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  scan.FirstTokenMs,
-		}, fmt.Errorf("stream usage incomplete: %w", scan.Err)
+			ClientDisconnect:              clientDisconnected,
+		}, streamErr
 	}
 	if err := state.ValidateToolCallArguments(); err != nil {
 		return &OpenAIForwardResult{
@@ -348,12 +351,19 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 	}, nil
 }
 
-func chatChunkStartsResponsesOutput(chunk *apicompat.ChatCompletionsChunk) bool {
+func chatChunkStartsOutput(chunk *apicompat.ChatCompletionsChunk, clientProtocol string) bool {
 	if chunk == nil {
 		return false
 	}
 	for _, choice := range chunk.Choices {
-		if choice.Delta.Content != nil || choice.Delta.ReasoningContent != nil || len(choice.Delta.ToolCalls) > 0 {
+		reasoning := choice.Delta.ReasoningContent
+		if reasoning == nil {
+			reasoning = choice.Delta.Reasoning
+		}
+		// Only the Responses bridge emits refusal deltas to the client.
+		if (clientProtocol == APIProtocolResponses && choice.Delta.Refusal != nil && *choice.Delta.Refusal != "") ||
+			(choice.Delta.Content != nil && *choice.Delta.Content != "") ||
+			(reasoning != nil && *reasoning != "") || len(choice.Delta.ToolCalls) > 0 {
 			return true
 		}
 	}

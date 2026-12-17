@@ -126,10 +126,18 @@ describe('AppSidebar sections', () => {
     expect(first.findAll('a').map(link => link.text())).toEqual(['仪表盘', '用户管理', '账号管理', '使用记录'])
   })
 
+  it('highlights only the selected activity page', async () => {
+    const { nav } = await renderSidebar('/admin/activities/reports')
+    expect(nav.findAll('.sidebar-link-active').map(link => link.attributes('href'))).toEqual(['/admin/activities/reports'])
+  })
+
   it('shows all QQ links and highlights only the active finance entry', async () => {
     const { nav, admin } = await renderSidebar('/admin/orders/invoices')
     expect(nav.find('button').exists()).toBe(false)
-    expect(nav.findAll('[aria-label="QQ 群机器人"] > a')).toHaveLength(6)
+    expect(nav.findAll('[aria-label="QQ 群机器人"] > a')).toHaveLength(5)
+    expect(nav.findAll('[aria-label="活动管理"] > a').map(link => link.attributes('href'))).toEqual([
+      '/admin/activities', '/admin/activities/records', '/admin/activities/reports'
+    ])
     expect(nav.findAll('.sidebar-link-active').map(link => link.attributes('href'))).toEqual(['/admin/orders/invoices'])
     expect(nav.find('[aria-label="财务管理"] > a[href="/admin/orders"]').exists()).toBe(true)
     expect(nav.find('[aria-label="接入服务"] > a[href="/keys"]').exists()).toBe(true)

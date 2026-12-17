@@ -496,6 +496,26 @@ export default {
     "failedToLoadUsages": "加载使用记录失败"
   },
   "usage": {
+    channelTags: {
+      title: '渠道标签分布',
+      label: '渠道标签',
+      all: '全部渠道标签',
+      untagged: '未标记',
+      archived: '{name}（已归档）',
+      other: '其他',
+      activeAccounts: '活跃账号',
+      userCost: '用户消费',
+      accountCost: '账号成本',
+      share: '占比',
+      details: '明细',
+      back: '返回渠道标签分布',
+      hint: '按请求时的标签统计，展开可查看账号。账号成本按本地定价和倍率计算。',
+      tokenParts: '输入 {input} · 输出 {output} · 缓存 {cache}',
+      errorsHint: '错误请求不按渠道标签筛选。返回用量明细后，原筛选继续生效。',
+      cleanupHint: '清理暂不支持按渠道标签筛选，请先切换到全部渠道标签。',
+      failedToLoad: '加载渠道标签分布失败',
+      labelsUnavailable: '加载渠道标签名称失败，暂以 ID 显示。'
+    },
     "title": "使用记录",
     "description": "查看和管理所有用户的使用记录",
     "userFilter": "用户",

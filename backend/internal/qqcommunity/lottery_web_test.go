@@ -32,11 +32,15 @@ func expectWebStart(m sqlmock.Sqlmock, mysql bool) {
 	m.ExpectBegin()
 	if mysql {
 		m.ExpectQuery("SELECT id FROM qqc_transaction_lock").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+		m.ExpectExec("DO 0").WillReturnResult(sqlmock.NewResult(0, 1))
+		expectCheckinConfig(m, configKey, Config{AppID: "qq"})
 		for i := 0; i < 3; i++ {
 			m.ExpectExec("DO 0").WillReturnResult(sqlmock.NewResult(0, 1))
 		}
 	} else {
 		m.ExpectExec(`SELECT pg_advisory_xact_lock_shared\(71427101\)`).WillReturnResult(sqlmock.NewResult(0, 1))
+		expectCheckinConfig(m, configKey, Config{AppID: "qq"})
+		m.ExpectExec(`SELECT pg_advisory_xact_lock\(hashtextextended`).WithArgs("qq").WillReturnResult(sqlmock.NewResult(0, 1))
 		m.ExpectExec(`SELECT pg_advisory_xact_lock\(`).WithArgs(lotteryConfigLock).WillReturnResult(sqlmock.NewResult(0, 1))
 		m.ExpectExec(`SELECT pg_advisory_xact_lock\(hashtextextended`).WithArgs("42").WillReturnResult(sqlmock.NewResult(0, 1))
 	}
@@ -109,7 +113,10 @@ func TestWebLotterySettlementBothDialects(t *testing.T) {
 				if guaranteed {
 					amount = 1
 				}
-				m.ExpectExec("INSERT INTO qqc_rewards").WithArgs("lottery:7", "website", "", "", int64(42), amount).WillReturnResult(sqlmock.NewResult(8, 1))
+				m.ExpectExec("INSERT INTO qqc_rewards").WithArgs("lottery:7", "website", "", "", int64(42), amount, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(8, 1))
+				if mysql {
+					expectLotteryCouponRule(m)
+				}
 				if guaranteed {
 					m.ExpectExec("UPDATE users SET balance").WithArgs(amount, int64(42)).WillReturnResult(sqlmock.NewResult(0, 1))
 					m.ExpectExec("INSERT INTO redeem_codes").WillReturnResult(sqlmock.NewResult(9, 1))
@@ -148,6 +155,9 @@ func TestWebLotteryUsesConsecutiveMissesInsteadOfTotalDraws(t *testing.T) {
 			m.ExpectQuery("INSERT INTO qqc_lottery_draws").WithArgs(args...).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(20))
 		}
 		m.ExpectExec("INSERT INTO qqc_rewards").WillReturnResult(sqlmock.NewResult(21, 1))
+		if mysql {
+			expectLotteryCouponRule(m)
+		}
 		m.ExpectExec("UPDATE users SET balance").WithArgs(float64(2), int64(42)).WillReturnResult(sqlmock.NewResult(0, 1))
 		m.ExpectExec("INSERT INTO redeem_codes").WillReturnResult(sqlmock.NewResult(22, 1))
 		m.ExpectCommit()
@@ -193,6 +203,7 @@ func TestWebLotteryRetryReplaysWithoutNewDebit(t *testing.T) {
 	m.ExpectCommit()
 	out, err := s.UserLotterySpin(context.Background(), 42, webRequestID)
 	require.NoError(t, err)
+	saved.Draws = []SiteLotteryDraw{{Name: "Saved"}}
 	require.Equal(t, saved, out)
 	require.NoError(t, m.ExpectationsWereMet())
 }
@@ -222,7 +233,10 @@ func TestWebLotteryLastStockAndExhaustedSliceBothDialects(t *testing.T) {
 			} else {
 				mock.ExpectQuery("INSERT INTO qqc_lottery_draws").WithArgs(args...).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
 			}
-			mock.ExpectExec("INSERT INTO qqc_rewards").WithArgs("lottery:7", "website", "", "", int64(42), amount).WillReturnResult(sqlmock.NewResult(8, 1))
+			mock.ExpectExec("INSERT INTO qqc_rewards").WithArgs("lottery:7", "website", "", "", int64(42), amount, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(8, 1))
+			if mysql {
+				expectLotteryCouponRule(mock)
+			}
 			if amount > 0 {
 				mock.ExpectExec("UPDATE users").WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectExec("INSERT INTO redeem_codes").WillReturnResult(sqlmock.NewResult(9, 1))
@@ -293,4 +307,56 @@ func TestWebLotteryRejectsInvalidIdentityAndRequest(t *testing.T) {
 	}
 	_, err := s.UserLotterySpin(context.Background(), 0, webRequestID)
 	require.ErrorIs(t, err, ErrLotteryRequest)
+}
+
+func expectLotteryCouponRule(m sqlmock.Sqlmock) {
+	m.ExpectQuery("SELECT template_id,valid_days FROM qq_coupon_rules").WithArgs("lottery").WillReturnError(sql.ErrNoRows)
+}
+
+func TestWebLotteryBatchGuaranteeAndReplay(t *testing.T) {
+	db, m, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	s := New(db, nil, false, nil)
+	s.db.mysql = true
+	cfg := defaultLotteryConfig()
+	cfg.Enabled, cfg.GuaranteeEnabled, cfg.GuaranteeEvery = true, true, 2
+	cfg.Prizes = []LotteryPrize{{Name: "未中奖", ProbabilityBPS: 10000}}
+	expectWebStart(m, true)
+	m.ExpectQuery("SELECT result_text").WillReturnError(sql.ErrNoRows)
+	expectWebState(m, cfg, 0, 0, "30", true)
+	for i := range 3 {
+		m.ExpectExec("INSERT INTO qqc_lottery_draws").WillReturnResult(sqlmock.NewResult(int64(i+1), 1))
+		m.ExpectExec("INSERT INTO qqc_rewards").WillReturnResult(sqlmock.NewResult(int64(i+1), 1))
+		expectLotteryCouponRule(m)
+		if i == 1 {
+			m.ExpectExec("UPDATE users SET balance").WithArgs(float64(1), int64(42)).WillReturnResult(sqlmock.NewResult(0, 1))
+			m.ExpectExec("INSERT INTO redeem_codes").WillReturnResult(sqlmock.NewResult(1, 1))
+		}
+	}
+	m.ExpectCommit()
+	out, err := s.SpinActivityLottery(context.Background(), 42, webRequestID, 3)
+	require.NoError(t, err)
+	require.Zero(t, out.Remaining)
+	require.Equal(t, []SiteLotteryDraw{{Name: "未中奖"}, {Name: "保底奖励", IsGuaranteed: true}, {Name: "未中奖"}}, out.Draws)
+	saved, err := json.Marshal(out)
+	require.NoError(t, err)
+	for _, count := range []int{3, 1} {
+		expectWebStart(m, true)
+		m.ExpectQuery("SELECT result_text").WithArgs("web:lottery:42:"+webRequestID, int64(42)).WillReturnRows(sqlmock.NewRows([]string{"result_text"}).AddRow(string(saved)))
+		if count == 3 {
+			m.ExpectCommit()
+		}
+		if count == 1 {
+			m.ExpectRollback()
+		}
+		replay, err := s.SpinActivityLottery(context.Background(), 42, webRequestID, count)
+		if count == 3 {
+			require.NoError(t, err)
+			require.Equal(t, out, replay)
+			continue
+		}
+		require.ErrorIs(t, err, ErrLotteryRequest)
+	}
+	require.NoError(t, m.ExpectationsWereMet())
 }

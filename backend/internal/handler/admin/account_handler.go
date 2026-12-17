@@ -20,6 +20,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -175,6 +176,7 @@ func NewAccountHandler(
 
 // CreateAccountRequest represents create account request
 type CreateAccountRequest struct {
+	ChannelTagID            *int64         `json:"channel_tag_id,omitempty" binding:"omitempty,gte=0"`
 	Name                    string         `json:"name" binding:"required"`
 	Notes                   *string        `json:"notes"`
 	Tags                    []string       `json:"tags"`
@@ -199,6 +201,7 @@ type CreateAccountRequest struct {
 // UpdateAccountRequest represents update account request
 // 使用指针类型来区分"未提供"和"设置为0"
 type UpdateAccountRequest struct {
+	ChannelTagID            *int64                       `json:"channel_tag_id,omitempty" binding:"omitempty,gte=0"`
 	APIKeyUpdate            *service.AccountAPIKeyUpdate `json:"api_key_update"`
 	Name                    string                       `json:"name"`
 	Notes                   *string                      `json:"notes"`
@@ -242,13 +245,14 @@ type BulkUpdateAccountsRequest struct {
 }
 
 type BulkUpdateAccountFilters struct {
-	Tags        []string `json:"tags"`
-	Platform    string   `json:"platform"`
-	Type        string   `json:"type"`
-	Status      string   `json:"status"`
-	Group       string   `json:"group"`
-	Search      string   `json:"search"`
-	PrivacyMode string   `json:"privacy_mode"`
+	ChannelTagID *int64   `json:"channel_tag_id,omitempty" binding:"omitempty,gte=0"`
+	Tags         []string `json:"tags"`
+	Platform     string   `json:"platform"`
+	Type         string   `json:"type"`
+	Status       string   `json:"status"`
+	Group        string   `json:"group"`
+	Search       string   `json:"search"`
+	PrivacyMode  string   `json:"privacy_mode"`
 }
 
 // CheckMixedChannelRequest represents check mixed channel risk request
@@ -261,6 +265,7 @@ type CheckMixedChannelRequest struct {
 // AccountWithConcurrency extends Account with real-time concurrency info
 type AccountWithConcurrency struct {
 	*dto.Account
+	ChannelTagID       *int64                       `json:"channel_tag_id,omitempty"`
 	simpleMode         bool                         `json:"-"`
 	CurrentConcurrency int                          `json:"current_concurrency"`
 	SchedulerScore     *AccountSchedulerScore       `json:"scheduler_score,omitempty"`
@@ -276,6 +281,7 @@ type AccountWithConcurrency struct {
 // so groups/account_groups never appear in the list payload.
 type AccountListItemWithConcurrency struct {
 	*dto.AccountListItem
+	ChannelTagID       *int64                       `json:"channel_tag_id,omitempty"`
 	CurrentConcurrency int                          `json:"current_concurrency"`
 	SchedulerScore     *AccountSchedulerScore       `json:"scheduler_score,omitempty"`
 	SchedulerScores    []AccountSchedulerGroupScore `json:"scheduler_scores,omitempty"`
@@ -430,6 +436,7 @@ func (h *AccountHandler) isSimpleMode() bool {
 func (h *AccountHandler) buildAccountResponseWithRuntime(ctx context.Context, account *service.Account) AccountWithConcurrency {
 	item := AccountWithConcurrency{
 		Account:            h.accountResponseFromService(account),
+		ChannelTagID:       adminAccountChannelTagID(ctx, account),
 		simpleMode:         h.isSimpleMode(),
 		CurrentConcurrency: 0,
 	}
@@ -704,6 +711,10 @@ func (h *AccountHandler) listAccountSchedulerScoreFilterPool(
 // List handles listing all accounts with pagination
 // GET /api/v1/admin/accounts
 func (h *AccountHandler) List(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	if !applyAccountChannelTagFilter(c) {
+		return
+	}
 	page, pageSize := response.ParsePagination(c)
 	platform := c.Query("platform")
 	accountType := c.Query("type")
@@ -878,6 +889,7 @@ func (h *AccountHandler) List(c *gin.Context) {
 		}
 		item := AccountWithConcurrency{
 			Account:            accountResponse,
+			ChannelTagID:       adminAccountChannelTagID(c.Request.Context(), acc),
 			simpleMode:         h.isSimpleMode(),
 			CurrentConcurrency: concurrencyCounts[acc.ID],
 			SchedulerScore:     schedulerScores[acc.ID],
@@ -916,6 +928,7 @@ func (h *AccountHandler) List(c *gin.Context) {
 			item := result[i]
 			compact[i] = AccountListItemWithConcurrency{
 				AccountListItem:    dto.AccountListItemFromAccount(item.Account),
+				ChannelTagID:       item.ChannelTagID,
 				CurrentConcurrency: item.CurrentConcurrency,
 				SchedulerScore:     item.SchedulerScore,
 				SchedulerScores:    item.SchedulerScores,
@@ -1013,6 +1026,7 @@ func ifNoneMatchMatched(ifNoneMatch, etag string) bool {
 // GetByID handles getting an account by ID
 // GET /api/v1/admin/accounts/:id
 func (h *AccountHandler) GetByID(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	accountID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		response.BadRequest(c, "Invalid account ID")
@@ -1162,6 +1176,7 @@ func (h *AccountHandler) Create(c *gin.Context) {
 
 	result, err := executeAdminIdempotent(c, "admin.accounts.create", req, service.DefaultWriteIdempotencyTTL(), func(ctx context.Context) (any, error) {
 		account, execErr := h.adminService.CreateAccount(ctx, &service.CreateAccountInput{
+			ChannelTagID:          req.ChannelTagID,
 			Name:                  req.Name,
 			Notes:                 req.Notes,
 			Tags:                  req.Tags,
@@ -1301,6 +1316,7 @@ func (h *AccountHandler) Update(c *gin.Context) {
 	skipCheck := req.ConfirmMixedChannelRisk != nil && *req.ConfirmMixedChannelRisk
 
 	account, err := h.adminService.UpdateAccount(c.Request.Context(), accountID, &service.UpdateAccountInput{
+		ChannelTagID:          req.ChannelTagID,
 		APIKeyUpdate:          req.APIKeyUpdate,
 		Name:                  req.Name,
 		Notes:                 req.Notes,
@@ -2277,6 +2293,7 @@ func (h *AccountHandler) BatchCreate(c *gin.Context) {
 
 			account, err := h.adminService.CreateAccount(ctx, &service.CreateAccountInput{
 				Name:                  item.Name,
+				ChannelTagID:          item.ChannelTagID,
 				Notes:                 item.Notes,
 				Tags:                  item.Tags,
 				Platform:              item.Platform,
@@ -2547,13 +2564,14 @@ func toServiceBulkUpdateAccountFilters(filters *BulkUpdateAccountFilters) *servi
 		return nil
 	}
 	return &service.BulkUpdateAccountFilters{
-		Tags:        filters.Tags,
-		Platform:    filters.Platform,
-		Type:        filters.Type,
-		Status:      filters.Status,
-		Group:       filters.Group,
-		Search:      filters.Search,
-		PrivacyMode: filters.PrivacyMode,
+		ChannelTagID: filters.ChannelTagID,
+		Tags:         filters.Tags,
+		Platform:     filters.Platform,
+		Type:         filters.Type,
+		Status:       filters.Status,
+		Group:        filters.Group,
+		Search:       filters.Search,
+		PrivacyMode:  filters.PrivacyMode,
 	}
 }
 
@@ -2874,8 +2892,14 @@ func (h *AccountHandler) GetBatchTodayStats(c *gin.Context) {
 		return
 	}
 
-	cacheKey := buildAccountTodayStatsBatchCacheKey(accountIDs)
-	if cached, ok := accountTodayStatsBatchCache.Get(cacheKey); ok {
+	asOf := timezone.Now()
+	cacheKey := asOf.Format(time.DateOnly) + ":" + buildAccountTodayStatsBatchCacheKey(accountIDs)
+	// Scoped routes perform authorization separately and never use full-admin snapshots.
+	var cache *snapshotCache
+	if adminaccess.RestrictedFromContext(c.Request.Context()) == nil {
+		cache = accountTodayStatsBatchCache
+	}
+	if cached, ok := cache.Get(cacheKey); ok {
 		if cached.ETag != "" {
 			c.Header("ETag", cached.ETag)
 			c.Header("Vary", "If-None-Match")
@@ -2895,8 +2919,8 @@ func (h *AccountHandler) GetBatchTodayStats(c *gin.Context) {
 		return
 	}
 
-	payload := gin.H{"stats": stats}
-	cached := accountTodayStatsBatchCache.Set(cacheKey, payload)
+	payload := accountTodayStatsPayload(asOf, stats)
+	cached := cache.setBounded(cacheKey, payload, 256)
 	if cached.ETag != "" {
 		c.Header("ETag", cached.ETag)
 		c.Header("Vary", "If-None-Match")

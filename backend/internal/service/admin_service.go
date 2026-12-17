@@ -443,6 +443,7 @@ type UpdateGroupInput struct {
 }
 
 type CreateAccountInput struct {
+	ChannelTagID       *int64
 	Status             string
 	Schedulable        *bool
 	ProxyMode          string // 受限写入在验权后选择代理。
@@ -482,6 +483,7 @@ type ShadowOptions struct {
 }
 
 type UpdateAccountInput struct {
+	ChannelTagID       *int64
 	APIKeyUpdate       *AccountAPIKeyUpdate
 	ProxyMode          string // 受限写入在验权后选择代理。
 	Name               string
@@ -531,13 +533,14 @@ type BulkUpdateAccountsInput struct {
 }
 
 type BulkUpdateAccountFilters struct {
-	Tags        []string
-	Platform    string
-	Type        string
-	Status      string
-	Group       string
-	Search      string
-	PrivacyMode string
+	ChannelTagID *int64
+	Tags         []string
+	Platform     string
+	Type         string
+	Status       string
+	Group        string
+	Search       string
+	PrivacyMode  string
 }
 
 // BulkUpdateAccountResult captures the result for a single account update.
@@ -780,6 +783,21 @@ type adminServiceImpl struct {
 // 窄接口，避免 admin 服务依赖整个 ChannelService——与 APIKeyAuthCacheInvalidator 同一思路。
 type ChannelCacheInvalidator interface {
 	InvalidateCache()
+}
+
+type openAIVideoOptInCacheInvalidator interface {
+	InvalidateVideoOptInCache()
+}
+
+var _ openAIVideoOptInCacheInvalidator = (*OpenAIGatewayService)(nil)
+
+func (s *adminServiceImpl) invalidateOpenAIVideoOptInCache() {
+	if s == nil {
+		return
+	}
+	if invalidator, ok := s.runtimeBlocker.(openAIVideoOptInCacheInvalidator); ok && invalidator != nil {
+		invalidator.InvalidateVideoOptInCache()
+	}
 }
 
 type adminRechargeAffiliateAccruer interface {

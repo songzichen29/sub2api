@@ -20,6 +20,7 @@ const (
 )
 
 type CheckinConfig struct {
+	RewardTiers         []CheckinRewardTier      `json:"reward_tiers,omitempty"`
 	Eligibility         *CheckinEligibilityRules `json:"eligibility,omitempty"`
 	CountingEligibility *CheckinEligibilityRules `json:"counting_eligibility,omitempty"`
 	StreakReward        *GrowthReward            `json:"streak_reward,omitempty"`
@@ -152,8 +153,11 @@ func validateCheckin(c CheckinConfig) error {
 	if err := validateGrowth(c); err != nil {
 		return err
 	}
-	if !validRewardAmount(c.MinAmount) || !validRewardAmount(c.MaxAmount) || c.MinAmount > c.MaxAmount {
-		return errors.New("签到金额需在 0 到 1000 USD 之间，最多 8 位小数，最低金额不能高于最高金额")
+	if err := validateCheckinRange(c.MinAmount, c.MaxAmount); err != nil {
+		return err
+	}
+	if err := validateCheckinRewardTiers(c.RewardTiers); err != nil {
+		return err
 	}
 	return validateRechargeRequirement(c.RechargeRequirement)
 }

@@ -50,6 +50,7 @@ type LiveCallIdentity struct {
 }
 
 type LiveCallRecord struct {
+	ChannelTagID *int64 `json:"-"`
 	// Zero identifies pre-upgrade/unlimited leases and preserves their lifecycle.
 	ConcurrencyGroupID int64
 	CallID             string

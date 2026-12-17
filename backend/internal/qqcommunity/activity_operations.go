@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 )
@@ -45,7 +44,7 @@ func loadActivityBundle(ctx context.Context, tx *transaction, c Config) (activit
 	if err != nil {
 		return b, err
 	}
-	b.Ranking, err = loadRankingConfig(ctx, tx, c.AppID)
+	b.Ranking, err = loadRankingConfig(ctx, tx)
 	return b, err
 }
 
@@ -99,19 +98,13 @@ func (b *activityBundle) apply(active bool, at time.Time) {
 
 func (s *Service) ApplyActivityTemplate(ctx context.Context, req ActivityTemplateRequest) error {
 	_, err := s.saveConfigTransaction(ctx, func(c Config) (Config, error) {
-		if c.AppID == "" {
-			return c, errors.New("请先保存机器人 AppID")
-		}
 		c.RewardBudgetDaily = &req.Budget
 		return c, nil
 	}, "limits", func(tx *transaction, old Config) error {
-		for _, lock := range []int64{checkinConfigLock, lotteryConfigLock} {
+		for _, lock := range []int64{checkinConfigLock, lotteryConfigLock, rankingConfigLock} {
 			if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", lock); err != nil {
 				return err
 			}
-		}
-		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,288))", old.AppID); err != nil {
-			return err
 		}
 		b, err := loadActivityBundle(ctx, tx, old)
 		if err != nil {
@@ -130,7 +123,7 @@ func (s *Service) ApplyActivityTemplate(ctx context.Context, req ActivityTemplat
 		if err = validateRankingConfig(b.Ranking); err != nil {
 			return err
 		}
-		for key, value := range map[string]interface{}{checkinConfigKey: b.Checkin, lotteryConfigKey: b.Lottery, rankingConfigKey + old.AppID: b.Ranking} {
+		for key, value := range map[string]interface{}{checkinConfigKey: b.Checkin, lotteryConfigKey: b.Lottery} {
 			raw, e := json.Marshal(value)
 			if e != nil {
 				return e
@@ -138,13 +131,8 @@ func (s *Service) ApplyActivityTemplate(ctx context.Context, req ActivityTemplat
 			if _, e = tx.ExecContext(ctx, `INSERT INTO settings(key,value,updated_at) VALUES($1,$2,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()`, key, string(raw)); e != nil {
 				return e
 			}
-			if key == rankingConfigKey+old.AppID {
-				if _, e = tx.ExecContext(ctx, `INSERT INTO qqc_ranking_config_versions(app_id,effective_day,config) VALUES($1,$2,$3::jsonb) ON CONFLICT(app_id,effective_day) DO UPDATE SET config=EXCLUDED.config,updated_at=NOW()`, old.AppID, b.Ranking.EffectiveDay, string(raw)); e != nil {
-					return e
-				}
-			}
 		}
-		return nil
+		return saveRankingRules(ctx, tx, b.Ranking)
 	})
 	return err
 }
@@ -160,15 +148,11 @@ type RewardReportRow struct {
 }
 
 func (s *Service) RewardReport(ctx context.Context, start, end time.Time) ([]RewardReportRow, error) {
-	c, err := s.Config(ctx)
-	if err != nil {
-		return nil, err
-	}
 	// 余额只从到账流水取，避免成长奖励的核销快照重复计入金额。
 	rows, err := s.db.QueryContext(ctx, `SELECT source,reward_type,status,COUNT(DISTINCT user_id),COUNT(*),SUM(amount),SUM(quantity) FROM (
- SELECT kind AS source,'balance' AS reward_type,'fulfilled' AS status,user_id,amount,0 AS quantity FROM qqc_rewards WHERE app_id=$1 AND created_at >= $2 AND created_at < $3
- UNION ALL SELECT source_kind,reward_type,status,user_id,0,quantity FROM qqc_reward_codes WHERE app_id=$1 AND reward_type<>'balance' AND redeemed_at >= $2 AND redeemed_at < $3
- ) ledger GROUP BY source,reward_type,status ORDER BY source,reward_type,status`, c.AppID, start, end)
+ SELECT kind AS source,'balance' AS reward_type,'fulfilled' AS status,user_id,amount,0 AS quantity FROM qqc_rewards WHERE created_at >= $1 AND created_at < $2
+ UNION ALL SELECT source_kind,reward_type,status,user_id,0,quantity FROM qqc_reward_codes WHERE reward_type<>'balance' AND redeemed_at >= $1 AND redeemed_at < $2
+ ) ledger GROUP BY source,reward_type,status ORDER BY source,reward_type,status`, start, end)
 	if err != nil {
 		return nil, err
 	}
@@ -194,5 +178,41 @@ func (s *Service) SendAnnouncement(ctx context.Context, group, body string) erro
 	}
 	body = strings.TrimSpace(body)
 	_, err = s.sendOneBot(ctx, c, Job{GroupID: group, SuppressMention: true}, body, nil)
+	return err
+}
+
+type ActivityBudget struct {
+	Version string   `json:"version" binding:"required"`
+	Budget  *float64 `json:"reward_budget_daily"`
+	Alert   float64  `json:"reward_alert_daily"`
+}
+
+type SiteActivityReport struct {
+	ActivityBudget
+	RewardSummary
+}
+
+func (s *Service) SiteActivityReport(ctx context.Context) (SiteActivityReport, error) {
+	c, err := s.Config(ctx)
+	if err != nil {
+		return SiteActivityReport{}, err
+	}
+	now := time.Now()
+	out := SiteActivityReport{
+		ActivityBudget: ActivityBudget{Version: sectionVersion(c, "limits"), Budget: c.RewardBudgetDaily, Alert: c.RewardAlertDaily},
+		RewardSummary:  RewardSummary{Day: day(now)},
+	}
+	err = s.loadRewardSummary(ctx, &out.RewardSummary, now, c.RewardAlertDaily)
+	return out, err
+}
+
+func (s *Service) SaveActivityBudget(ctx context.Context, draft ActivityBudget) error {
+	_, err := s.saveConfigChecked(ctx, func(old Config) (Config, error) {
+		if sectionVersion(old, "limits") != draft.Version {
+			return old, ErrConfigConflict
+		}
+		old.RewardBudgetDaily, old.RewardAlertDaily = draft.Budget, draft.Alert
+		return old, nil
+	}, "")
 	return err
 }

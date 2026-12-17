@@ -376,6 +376,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/activities',
+    name: 'Activities',
+    component: () => import('@/views/user/ActivitiesView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Activities', titleKey: 'activities.title' }
+  },
+  {
     path: '/checkin',
     name: 'DailyCheckin',
     component: () => import('@/views/user/CheckinView.vue'),
@@ -695,6 +701,9 @@ const routes: RouteRecordRaw[] = [
   { path: '/admin/qqbot/overview', name: 'AdminQQBotOverview', component: () => import('@/views/admin/QQBotOverviewView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: '运行总览' } },
   { path: '/admin/qqbot/groups', name: 'AdminQQBotGroups', component: () => import('@/views/admin/QQBotView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: '群管理' } },
   { path: '/admin/qqbot/config', name: 'AdminQQBotConfig', component: () => import('@/views/admin/QQBotView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: '基础配置' } },
+  { path: '/admin/activities', name: 'AdminActivities', component: () => import('@/views/admin/QQBotActivitiesView.vue'), meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'nav.activityManagement', title: '活动管理' } },
+  { path: '/admin/activities/records', name: 'AdminActivityRecords', component: () => import('@/views/admin/QQBotRecordsView.vue'), meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'qqbot.recordsTitle', title: '参与记录' } },
+  { path: '/admin/activities/reports', name: 'AdminActivityReports', component: () => import('@/views/admin/ActivityReportsView.vue'), meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'qqbot.activityStats.title', title: '活动报表' } },
   { path: '/admin/qqbot/activities', name: 'AdminQQBotActivities', component: () => import('@/views/admin/QQBotActivitiesView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: '活动配置' } },
   { path: '/admin/qqbot/bindings', name: 'AdminQQBotBindings', component: () => import('@/views/admin/QQBotBindingsView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: '成员与账户' } },
   { path: '/admin/qqbot/records', name: 'AdminQQBotRecords', component: () => import('@/views/admin/QQBotRecordsView.vue'), meta: { requiresAuth: true, requiresAdmin: true, title: '运行记录' } },
@@ -727,7 +736,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/admin/usage',
     name: 'AdminUsage',
-    component: () => import('@/views/admin/UsageView.vue'),
+    component: () => import('@/views/admin/UsageRoute.vue'),
     meta: {
       requiresAuth: true,
       requiresAdmin: true,

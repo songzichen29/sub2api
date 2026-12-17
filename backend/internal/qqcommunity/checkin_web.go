@@ -99,7 +99,12 @@ func (s *Service) UserCheckin(ctx context.Context, uid int64, month string) (Use
 	out.Today, out.Month, out.ServerTime = day(at), start.Format("2006-01"), at
 	today, _ := time.ParseInLocation(time.DateOnly, out.Today, checkinZone)
 	out.NextResetAt = today.AddDate(0, 0, 1)
-	out.Enabled, out.MinAmount, out.MaxAmount = cfg.Enabled, cfg.MinAmount, cfg.MaxAmount
+	tier, err := cfg.matchRewardTier(ctx, tx, uid, at, false, nil)
+	if err != nil {
+		return out, err
+	}
+	selected := cfg.rewardForTier(tier)
+	out.Enabled, out.MinAmount, out.MaxAmount = cfg.Enabled, selected.MinAmount, selected.MaxAmount
 	out.RechargeRequirement = cfg.RechargeRequirement
 	out.Eligible, _, err = cfg.checkEligibility(ctx, tx, uid, at, false)
 	if err != nil {
@@ -262,14 +267,24 @@ func (s *Service) claimUserCheckin(ctx context.Context, uid int64, requestedDay 
 	if err != nil {
 		return out, err
 	}
-	amount, err := randomCheckinAmount(cfg)
+	tier, err := cfg.matchRewardTier(ctx, tx, uid, at, true, nil)
 	if err != nil {
+		return out, err
+	}
+	amount, err := randomCheckinAmount(cfg.rewardForTier(tier))
+	if err != nil {
+		return out, err
+	}
+	if err = checkRewardBudget(ctx, tx, c, amount, at); err != nil {
 		return out, err
 	}
 	key := fmt.Sprintf("checkin:%d:%s", uid, requestedDay)
 	var rewardID int64
 	err = tx.QueryRowContext(ctx, `INSERT INTO qqc_rewards(reward_key,app_id,group_id,member_id,user_id,kind,amount,created_at,counts_for_streak) VALUES($1,'website','','',$2,'checkin',$3,$4,$5) ON CONFLICT(reward_key) DO NOTHING RETURNING id`, key, uid, amount, at, counted).Scan(&rewardID)
 	if err != nil {
+		return out, err
+	}
+	if err = issueRewardCoupon(ctx, tx, uid, "checkin", key, at); err != nil {
 		return out, err
 	}
 	if amount > 0 {

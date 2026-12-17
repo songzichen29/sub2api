@@ -185,6 +185,7 @@ export default {
     }
   },
   "nav": {
+    activityManagement: 'Activity management',
     "sections": {
       "workspace": "Workspace",
       "access": "API & Tools",

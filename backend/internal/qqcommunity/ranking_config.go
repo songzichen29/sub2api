@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-const rankingConfigKey = "qqc_ranking_config:"
+const rankingConfigKey = "qqc_site_ranking_config"
+const rankingConfigLock = 71427303
 const rankingTopN = 10
 
 type RankingPrize struct {
@@ -61,9 +62,9 @@ func validateRankingConfig(c RankingConfig) error {
 	return nil
 }
 
-func loadRankingConfig(ctx context.Context, db queryRower, appID string) (RankingConfig, error) {
+func loadRankingConfig(ctx context.Context, db queryRower) (RankingConfig, error) {
 	c := defaultRankingConfig()
-	_, err := readActivityConfig(ctx, db, rankingConfigKey+appID, &c)
+	_, err := readActivityConfig(ctx, db, rankingConfigKey, &c)
 	normalizeRankingPrizes(&c)
 	return c, err
 }
@@ -78,11 +79,7 @@ func normalizeRankingPrizes(c *RankingConfig) {
 }
 
 func (s *Service) RankingConfig(ctx context.Context) (RankingConfig, error) {
-	bot, err := s.Config(ctx)
-	if err != nil {
-		return RankingConfig{}, err
-	}
-	return loadRankingConfig(ctx, s.db, bot.AppID)
+	return loadRankingConfig(ctx, s.db)
 }
 
 func (s *Service) SaveRankingConfig(ctx context.Context, c RankingConfig) (RankingConfig, error) {
@@ -99,17 +96,10 @@ func (s *Service) saveRankingConfigAt(ctx context.Context, c RankingConfig, now 
 		return c, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	bot, err := s.lockConfig(ctx, tx)
-	if err != nil {
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, rankingConfigLock); err != nil {
 		return c, err
 	}
-	if bot.AppID == "" {
-		return c, errors.New("请先配置 QQ 机器人 AppID")
-	}
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,288))`, bot.AppID); err != nil {
-		return c, err
-	}
-	current, err := loadRankingConfig(ctx, tx, bot.AppID)
+	current, err := loadRankingConfig(ctx, tx)
 	if err != nil {
 		return c, err
 	}
@@ -118,22 +108,27 @@ func (s *Service) saveRankingConfigAt(ctx context.Context, c RankingConfig, now 
 	}
 	c.SettlementStart = current.SettlementStart
 	c.EffectiveDay = beijingDayStart(now).AddDate(0, 0, 1).Format("2006-01-02")
-	raw, err := json.Marshal(c)
-	if err != nil {
-		return c, err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO settings(key,value,updated_at) VALUES($1,$2,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()`, rankingConfigKey+bot.AppID, string(raw)); err != nil {
-		return c, err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO qqc_ranking_config_versions(app_id,effective_day,config) VALUES($1,$2,$3::jsonb) ON CONFLICT(app_id,effective_day) DO UPDATE SET config=EXCLUDED.config,updated_at=NOW()`, bot.AppID, c.EffectiveDay, string(raw)); err != nil {
+	if err = saveRankingRules(ctx, tx, c); err != nil {
 		return c, err
 	}
 	return c, tx.Commit()
 }
 
-func rankingRulesForDay(ctx context.Context, tx *transaction, appID, date string) (RankingConfig, error) {
+func saveRankingRules(ctx context.Context, tx *transaction, c RankingConfig) error {
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO settings(key,value,updated_at) VALUES($1,$2,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()`, rankingConfigKey, string(raw)); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO qqc_ranking_config_versions(app_id,effective_day,config) VALUES('',$1,$2::jsonb) ON CONFLICT(app_id,effective_day) DO UPDATE SET config=EXCLUDED.config,updated_at=NOW()`, c.EffectiveDay, string(raw))
+	return err
+}
+
+func rankingRulesForDay(ctx context.Context, tx *transaction, date string) (RankingConfig, error) {
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT config FROM qqc_ranking_config_versions WHERE app_id=$1 AND effective_day <= $2::date ORDER BY effective_day DESC LIMIT 1`, appID, date).Scan(&raw)
+	err := tx.QueryRowContext(ctx, `SELECT config FROM qqc_ranking_config_versions WHERE app_id='' AND effective_day <= $1::date ORDER BY effective_day DESC LIMIT 1`, date).Scan(&raw)
 	if err != nil {
 		return RankingConfig{}, err
 	}

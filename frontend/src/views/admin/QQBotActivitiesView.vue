@@ -3,7 +3,7 @@
     <div class="workspace-page qq-workspace space-y-5">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <h1>{{ t('qqbot.activitiesTitle') }}</h1>
-        <RouterLink v-if="!['rewards', 'growth', 'rankings', 'preview', 'codes', 'operations'].includes(activeTab.key)" class="btn btn-secondary" :to="{ path: '/admin/qqbot/records', query: { tab: activeTab.key } }">{{ t('qqbot.recordsTitle') }}</RouterLink>
+        <RouterLink v-if="!['rewards', 'growth', 'rankings', 'preview', 'codes', 'operations'].includes(activeTab.key)" class="btn btn-secondary" :to="{ path: '/admin/activities/records', query: { tab: activeTab.key } }">{{ t('qqbot.recordsTitle') }}</RouterLink>
       </div>
       <nav
         role="tablist"
@@ -47,6 +47,8 @@ import { computed, nextTick, onMounted, provide, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import QQBotRankingSettings from '@/components/admin/qqbot/QQBotRankingSettings.vue'
+import QQBotInviteSettings from '@/components/admin/qqbot/QQBotInviteSettings.vue'
 import QQBotCheckinSettings from '@/components/admin/qqbot/QQBotCheckinSettings.vue'
 import QQBotGrowthSettings from '@/components/admin/qqbot/QQBotGrowthSettings.vue'
 import QQBotLotterySettings from '@/components/admin/qqbot/QQBotLotterySettings.vue'
@@ -66,6 +68,8 @@ const tabs = [
   { key: 'operations', label: 'qqbot.activityOps.title', component: QQBotActivityOperations },
   { key: 'growth', label: 'qqbot.growth.tab', component: QQBotGrowthSettings },
   { key: 'lottery', label: 'qqbot.lotteryTitle', component: QQBotLotterySettings },
+  { key: 'invite', label: 'qqbot.inviteTitle', component: QQBotInviteSettings },
+  { key: 'rankings', label: 'qqbot.rankings.tab', component: QQBotRankingSettings },
   { key: 'codes', label: 'qqbot.codeCampaigns.title', component: QQBotCodeCampaigns },
   { key: 'preview', label: 'qqbot.workspace.preview', component: QQActivityPreview },
   { key: 'rewards', label: 'qqbot.redemption.title', component: QQBotRewardCodes }

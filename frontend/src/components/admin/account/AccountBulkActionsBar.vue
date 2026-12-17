@@ -46,6 +46,12 @@
     </div>
     <div class="flex flex-wrap gap-2 lg:justify-end">
       <template v-if="selectedIds.length > 0">
+        <button v-if="channelTagsEnabled" :disabled="isBusy" class="btn btn-secondary btn-sm" @click="$emit('assign-tag')">
+          {{ t('admin.accounts.channelTag.assign') }}
+        </button>
+        <button v-if="channelTagsEnabled" :disabled="isBusy" class="btn btn-secondary btn-sm" @click="$emit('backfill-tag')">
+          {{ t('admin.accounts.channelTag.backfill') }}
+        </button>
         <button :disabled="isBusy" @click="$emit('edit-selected')" class="btn btn-primary btn-sm">{{ t('admin.accounts.bulkActions.edit') }}</button>
         <button :disabled="isBusy" @click="$emit('toggle-schedulable', true)" class="btn btn-success btn-sm">{{ actionLabel('enableScheduling', 'enable-scheduling') }}</button>
         <button :disabled="isBusy" @click="$emit('toggle-schedulable', false)" class="btn btn-warning btn-sm">{{ actionLabel('disableScheduling', 'disable-scheduling') }}</button>
@@ -67,6 +73,7 @@ import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{
   selectedIds: number[]
+  channelTagsEnabled?: boolean
   totalResults: number
   selectingAll: boolean
   allResultsSelected: boolean
@@ -74,6 +81,8 @@ const props = defineProps<{
 }>()
 
 defineEmits([
+  'assign-tag',
+  'backfill-tag',
   'delete',
   'edit-selected',
   'edit-filtered',

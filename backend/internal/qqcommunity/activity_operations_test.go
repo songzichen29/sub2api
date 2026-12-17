@@ -69,14 +69,12 @@ func TestActivityBackupConnectionRedacted(t *testing.T) {
 }
 
 func TestActivityRankingMonitorRequiresTemplateOptIn(t *testing.T) {
-	s, mock, c, _ := observationFixture(t)
+	s, mock, _, _ := observationFixture(t)
 	now := time.Date(2026, 12, 16, 4, 0, 0, 0, time.UTC)
-	expectObservationConfig(mock, c)
-	mock.ExpectQuery("SELECT value FROM settings").WithArgs(rankingConfigKey + c.AppID).WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(`{"enabled":true,"rewards_enabled":true}`))
+	mock.ExpectQuery("SELECT value FROM settings").WithArgs(rankingConfigKey).WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(`{"enabled":true,"rewards_enabled":true}`))
 	require.NoError(t, s.settleDueRankings(context.Background(), now))
-	expectObservationConfig(mock, c)
-	mock.ExpectQuery("SELECT value FROM settings").WithArgs(rankingConfigKey + c.AppID).WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(`{"enabled":true,"settlement_start":"2026-12-14"}`))
-	mock.ExpectQuery("generate_series").WithArgs(c.AppID, "2026-12-15", "2026-12-14").WillReturnRows(sqlmock.NewRows([]string{"day"}))
+	mock.ExpectQuery("SELECT value FROM settings").WithArgs(rankingConfigKey).WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(`{"enabled":true,"settlement_start":"2026-12-14"}`))
+	mock.ExpectQuery("generate_series").WithArgs("2026-12-15", "2026-12-14").WillReturnRows(sqlmock.NewRows([]string{"day"}))
 	require.NoError(t, s.settleDueRankings(context.Background(), now))
 	require.NoError(t, mock.ExpectationsWereMet())
 }

@@ -22,7 +22,7 @@ func checkRewardBudget(ctx context.Context, tx *transaction, c Config, amount fl
 	local := at.In(checkinZone)
 	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, checkinZone)
 	var spent string
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM qqc_rewards WHERE app_id=$1 AND created_at >= $2 AND created_at < $3`, c.AppID, start, start.AddDate(0, 0, 1)).Scan(&spent); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM qqc_rewards WHERE amount>0 AND created_at >= $1 AND created_at < $2`, start, start.AddDate(0, 0, 1)).Scan(&spent); err != nil {
 		return err
 	}
 	used, err := decimal.NewFromString(spent)

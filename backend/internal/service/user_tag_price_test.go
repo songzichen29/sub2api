@@ -36,7 +36,7 @@ func TestUserTagPriceRemainsFrozenThroughBilling(t *testing.T) {
 	text, image, _ := gateway.recordUsageMultipliers(context.Background(), &queued, user, time.Now())
 	require.Equal(t, 0.8, text)
 	require.Equal(t, 0.8, image)
-	held, _ := (inflightEstimateDeps{}).rates(ctx, &queued)
+	held, _ := (inflightEstimateDeps{}).rates(ctx, &queued, time.Now())
 	require.Equal(t, text, held)
 	require.Equal(t, text, gateway.ResolveUserGroupRateMultiplier(ctx, user.ID, primary, 1.2))
 	require.Equal(t, 1.2, gateway.ResolveUserGroupRateMultiplier(ctx, 8, primary, 1.2))

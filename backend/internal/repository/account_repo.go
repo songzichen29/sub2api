@@ -161,6 +161,9 @@ func (r *accountRepository) Create(ctx context.Context, account *service.Account
 	if scoped := r.accountTransactionScope(ctx); scoped != r {
 		return scoped.Create(ctx, account)
 	}
+	if account != nil && (account.ChannelTagID != nil && account.ParentAccountID == nil) {
+		return r.CreateWithAccountGroups(ctx, account, nil)
+	}
 	if err := createAccountRecord(ctx, r.client, account); err != nil {
 		return err
 	}
@@ -236,6 +239,11 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 	}
 
 	account.ID = created.ID
+	if account.ChannelTagID != nil && account.ParentAccountID == nil {
+		if err := setAccountChannelTag(ctx, client, account.ID, *account.ChannelTagID); err != nil {
+			return err
+		}
+	}
 	account.CreatedAt = created.CreatedAt
 	account.UpdatedAt = created.UpdatedAt
 	return nil
@@ -364,6 +372,10 @@ func (r *accountRepository) GetByIDs(ctx context.Context, ids []int64) ([]*servi
 		return nil, err
 	}
 
+	tags, err := r.loadChannelTagIDs(ctx, accountIDs)
+	if err != nil {
+		return nil, err
+	}
 	outByID := make(map[int64]*service.Account, len(entAccounts))
 	for _, entAcc := range entAccounts {
 		out := accountEntityToService(entAcc)
@@ -371,6 +383,7 @@ func (r *accountRepository) GetByIDs(ctx context.Context, ids []int64) ([]*servi
 			continue
 		}
 
+		out.ChannelTagID = tags[entAcc.ID]
 		// Prefer the preloaded proxy edge when available.
 		if entAcc.Edges.Proxy != nil {
 			out.Proxy = proxyEntityToService(entAcc.Edges.Proxy)
@@ -734,6 +747,21 @@ func (r *accountRepository) updateAccount(
 	if err != nil {
 		return translatePersistenceError(err, service.ErrAccountNotFound, nil)
 	}
+	var tagShadows []int64
+	if settings.ChannelTagID != nil {
+		if err := setAccountChannelTag(ctx, client, account.ID, *settings.ChannelTagID); err != nil {
+			return err
+		}
+		tagShadows, err = channelTagShadowIDs(ctx, &usageLogDialectExecutor{inner: client, mysql: client.Driver().Dialect() == dialect.MySQL}, []int64{account.ID})
+		if err != nil {
+			return err
+		}
+		if len(tagShadows) > 0 {
+			if err := enqueueSchedulerOutbox(ctx, client, service.SchedulerOutboxEventAccountBulkChanged, nil, nil, map[string]any{"account_ids": tagShadows}); err != nil {
+				return err
+			}
+		}
+	}
 	if err := enqueueSchedulerOutbox(ctx, client, service.SchedulerOutboxEventAccountChanged, &account.ID, nil, buildSchedulerGroupPayload(account.GroupIDs)); err != nil {
 		return err
 	}
@@ -748,6 +776,9 @@ func (r *accountRepository) updateAccount(
 	// 否则网关在 outbox worker 延迟或异常时仍可能读到旧配置。
 	if contextTx == nil {
 		r.syncSchedulerAccountSnapshot(baseCtx, account.ID)
+	}
+	if len(tagShadows) > 0 {
+		service.AfterAccountCommit(baseCtx, func(committed context.Context) { r.syncSchedulerAccountSnapshots(committed, tagShadows) })
 	}
 	return nil
 }
@@ -1516,7 +1547,7 @@ func excludeExhaustedAccountQuotas(ctx context.Context, q *dbent.AccountQuery) e
 }
 
 func (r *accountRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, platform, accountType, status, search string, groupID int64, privacyMode string, tags []string) ([]service.Account, *pagination.PaginationResult, error) {
-	q := r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode)
+	q := filterAccountChannelTag(ctx, r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode))
 
 	// Match any requested tag. sqljson emits JSON_CONTAINS for MySQL and
 	// JSONB containment (@>) for PostgreSQL, with bound JSON arguments.
@@ -3146,6 +3177,16 @@ func ollamaCloudUsageSnapshotClearRequested(extra map[string]any) bool {
 	return ok && value == nil
 }
 
+func codexVideoReadBridgeClearRequested(extra map[string]any) bool {
+	value, ok := extra[service.CodexVideoReadBridgeExtraKey]
+	return ok && value == nil
+}
+
+func codexVideoReadBridgeLegacyClearRequested(extra map[string]any) bool {
+	value, ok := extra[service.CodexVideoReadBridgeLegacyExtraKey]
+	return ok && value == nil
+}
+
 func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates service.AccountBulkUpdate) (int64, error) {
 	if accountRepositoryDialect(r) == dialect.MySQL {
 		return r.bulkUpdateMySQL(ctx, ids, updates)
@@ -3288,6 +3329,13 @@ func (r *accountRepository) bulkUpdatePostgres(ctx context.Context, ids []int64,
 			}
 			if ollamaCloudUsageSnapshotClearRequested(updates.Extra) {
 				extraExpression = "(" + extraExpression + ") - 'ollama_cloud_usage_snapshot'"
+			}
+			if codexVideoReadBridgeClearRequested(updates.Extra) {
+				extraExpression = "(" + extraExpression + ") - '" + service.CodexVideoReadBridgeExtraKey + "'"
+			}
+			if codexVideoReadBridgeClearRequested(updates.Extra) || codexVideoReadBridgeLegacyClearRequested(updates.Extra) {
+				extraExpression = "(" + extraExpression + ") - '" + service.CodexVideoReadBridgeLegacyExtraKey + "'"
+				extraExpression = "(CASE WHEN jsonb_typeof((" + extraExpression + ") -> 'openai') = 'object' THEN (" + extraExpression + ") || jsonb_build_object('openai', ((" + extraExpression + ") -> 'openai') - '" + service.CodexVideoReadBridgeExtraKey + "' - '" + service.CodexVideoReadBridgeLegacyExtraKey + "') ELSE (" + extraExpression + ") END)"
 			}
 		}
 		eligibleAccount := "platform IN (" + ollamaCloudUsagePlatformsSQL + ") AND type = 'apikey'"
@@ -3724,6 +3772,10 @@ func (r *accountRepository) accountsToService(ctx context.Context, accounts []*d
 		}
 	}
 
+	tags, err := r.loadChannelTagIDs(ctx, accountIDs)
+	if err != nil {
+		return nil, err
+	}
 	proxyMap, err := r.loadProxies(ctx, proxyIDs)
 	if err != nil {
 		return nil, err
@@ -3739,6 +3791,7 @@ func (r *accountRepository) accountsToService(ctx context.Context, accounts []*d
 		if out == nil {
 			continue
 		}
+		out.ChannelTagID = tags[acc.ID]
 		if acc.ProxyID != nil {
 			if proxy, ok := proxyMap[*acc.ProxyID]; ok {
 				out.Proxy = proxy
@@ -4267,8 +4320,17 @@ func (r *accountRepository) ListShadowsByParent(ctx context.Context, parentID in
 		return nil, err
 	}
 	out := make([]*service.Account, 0, len(rows))
+	if len(rows) == 0 {
+		return out, nil
+	}
+	tags, err := r.loadChannelTagIDs(ctx, []int64{parentID})
+	if err != nil {
+		return nil, err
+	}
 	for _, m := range rows {
-		out = append(out, accountEntityToService(m))
+		shadow := accountEntityToService(m)
+		shadow.ChannelTagID = tags[parentID]
+		out = append(out, shadow)
 	}
 	return out, nil
 }

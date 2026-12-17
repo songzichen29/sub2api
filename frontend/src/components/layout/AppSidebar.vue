@@ -694,6 +694,7 @@ function personalSections(): NavSection[] {
     {
       title: 'nav.sections.rewards',
       items: [
+        { path: '/activities', label: t('activities.title'), icon: GiftIcon, hideInSimpleMode: true },
         { path: '/checkin', label: t('checkin.title'), icon: CalendarCheckIcon, hideInSimpleMode: true },
         { path: '/lottery', label: t('lotteryPortal.title'), icon: TicketIcon, hideInSimpleMode: true },
         { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate }
@@ -766,12 +767,19 @@ function adminSections(): NavSection[] {
       ]
     },
     {
+      title: 'nav.activityManagement',
+      items: [
+        { path: '/admin/activities', label: t('qqbot.activitiesTitle'), icon: GiftIcon },
+        { path: '/admin/activities/records', label: t('qqbot.recordsTitle'), icon: OrderListIcon },
+        { path: '/admin/activities/reports', label: t('qqbot.activityStats.title'), icon: DashboardIcon }
+      ]
+    },
+    {
       title: 'qqBot.title',
       items: [
         { path: '/admin/qqbot/overview', label: t('qqbot.workspace.overview'), icon: DashboardIcon },
         { path: '/admin/qqbot/groups', label: t('qqbot.workspace.groups'), icon: UsersIcon },
         { path: '/admin/qqbot/config', label: t('qqbot.basicConfig'), icon: CogIcon },
-        { path: '/admin/qqbot/activities', label: t('qqbot.activitiesTitle'), icon: GiftIcon },
         { path: '/admin/qqbot/bindings', label: t('qqbot.bindingsTitle'), icon: UserIcon },
         { path: '/admin/qqbot/records', label: t('qqbot.workspace.records'), icon: OrderListIcon }
       ]
@@ -849,7 +857,8 @@ function handleMenuItemClick(itemPath: string) {
 }
 
 function isActive(path: string): boolean {
-  // 订单列表和发票、套餐等是同级入口，不共享高亮。
+  // 订单和活动的子页面都有独立入口，只高亮当前菜单。
+  if (path === '/admin/activities') return route.path === path || route.path === '/admin/qqbot/activities'
   return route.path === path || (path !== '/admin/orders' && route.path.startsWith(path + '/'))
 }
 

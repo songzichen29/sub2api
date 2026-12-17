@@ -71,6 +71,7 @@ export async function list(
     search?: string
     privacy_mode?: string
     tags?: string[]
+    channel_tag_id?: number
     lite?: string
     include_scheduler_score?: string
     sort_by?: string
@@ -115,6 +116,7 @@ export async function getUpstreamBillingRatesWithEtag(
     search?: string
     privacy_mode?: string
     tags?: string[]
+    channel_tag_id?: number
     sort_by?: string
     sort_order?: 'asc' | 'desc'
   },
@@ -150,6 +152,7 @@ export async function listWithEtag(
     search?: string
     privacy_mode?: string
     tags?: string[]
+    channel_tag_id?: number
     lite?: string
     include_scheduler_score?: string
     sort_by?: string
@@ -606,6 +609,8 @@ export async function getTodayStats(id: number): Promise<WindowStats> {
 
 export interface BatchTodayStatsResponse {
   stats: Record<string, WindowStats>
+  updated_at?: string
+  day_end?: string
 }
 
 /**
@@ -613,10 +618,10 @@ export interface BatchTodayStatsResponse {
  * @param accountIds - 账号 ID 列表
  * @returns 以账号 ID（字符串）为键的统计映射
  */
-export async function getBatchTodayStats(accountIds: number[]): Promise<BatchTodayStatsResponse> {
+export async function getBatchTodayStats(accountIds: number[], signal?: AbortSignal): Promise<BatchTodayStatsResponse> {
   const { data } = await apiClient.post<BatchTodayStatsResponse>('/admin/accounts/today-stats/batch', {
     account_ids: accountIds
-  })
+  }, { signal })
   return data
 }
 
@@ -806,6 +811,7 @@ export async function exportData(options?: {
     status?: string
     group?: string
     privacy_mode?: string
+    channel_tag_id?: number
     search?: string
     tags?: string[]
     sort_by?: string
@@ -823,6 +829,7 @@ export async function exportData(options?: {
     if (status) params.status = status
     if (group) params.group = group
     if (privacy_mode) params.privacy_mode = privacy_mode
+    if (options.filters.channel_tag_id !== undefined) params.channel_tag_id = String(options.filters.channel_tag_id)
     if (search) params.search = search
     if (tags && tags.length > 0) params.tags = tags.join(',')
     if (sort_by) params.sort_by = sort_by

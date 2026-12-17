@@ -14,6 +14,8 @@ import qqCommunity from './qqCommunity'
 import lottery from './lottery'
 import checkin from './checkin'
 import monitorDisplay from './monitorDisplay'
+import activities from './activities'
+
 export default {
   adminAccessKeys,
   mcp,
@@ -31,4 +33,5 @@ export default {
   ...lottery,
   ...checkin,
   ...monitorDisplay,
+  activities,
 }

@@ -88,8 +88,8 @@ func (s *Service) ListJobs(ctx context.Context, f JobFilter) (JobPage, error) {
 }
 
 type Overview struct {
+	RewardSummary
 	ChatRuntime    ChatRuntimeStatus `json:"chat_runtime"`
-	Day            string            `json:"day"`
 	LastEvent      *time.Time        `json:"last_event"`
 	Queued         int               `json:"queued"`
 	Running        int               `json:"running"`
@@ -98,9 +98,6 @@ type Overview struct {
 	ImageUsed      int               `json:"image_used"`
 	ChatRemaining  int               `json:"chat_remaining"`
 	ImageRemaining int               `json:"image_remaining"`
-	RewardAmount   float64           `json:"reward_amount"`
-	PendingRewards int               `json:"pending_rewards"`
-	RewardAlert    bool              `json:"reward_alert"`
 	Checks         []DiagnosticCheck `json:"checks"`
 }
 type DiagnosticCheck struct {
@@ -129,7 +126,8 @@ func configChecks(c Config, group string) []DiagnosticCheck {
 }
 func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	c, err := s.Config(ctx)
-	out := Overview{Day: day(time.Now())}
+	now := time.Now()
+	out := Overview{RewardSummary: RewardSummary{Day: day(now)}}
 	if err != nil {
 		return out, err
 	}
@@ -157,13 +155,28 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		out.Failed += int(out.ChatRuntime.DailyFailed)
 	}
 	out.ImageRemaining = max(0, c.TotalDailyImageLimit-out.ImageUsed)
-	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM qqc_rewards WHERE app_id=$1 AND (created_at AT TIME ZONE 'Asia/Shanghai')::date=$2::date`, c.AppID, out.Day).Scan(&out.RewardAmount)
-	if err != nil {
-		return out, err
-	}
-	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM qqc_reward_codes WHERE app_id=$1 AND status='pending'`, c.AppID).Scan(&out.PendingRewards)
-	out.RewardAlert = c.RewardAlertDaily > 0 && out.RewardAmount >= c.RewardAlertDaily
+	err = s.loadRewardSummary(ctx, &out.RewardSummary, now, c.RewardAlertDaily)
 	return out, err
+}
+
+type RewardSummary struct {
+	Day            string  `json:"day"`
+	RewardAmount   float64 `json:"reward_amount"`
+	PendingRewards int     `json:"pending_rewards"`
+	RewardAlert    bool    `json:"reward_alert"`
+}
+
+func (s *Service) loadRewardSummary(ctx context.Context, out *RewardSummary, now time.Time, alert float64) error {
+	start := beijingDayStart(now)
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0),
+		(SELECT COUNT(*) FROM qqc_reward_codes WHERE status='pending')
+		FROM qqc_rewards WHERE amount>0 AND created_at >= $1 AND created_at < $2`,
+		start, start.AddDate(0, 0, 1)).Scan(&out.RewardAmount, &out.PendingRewards)
+	if err != nil {
+		return err
+	}
+	out.RewardAlert = alert > 0 && out.RewardAmount >= alert
+	return nil
 }
 
 type Diagnosis struct {

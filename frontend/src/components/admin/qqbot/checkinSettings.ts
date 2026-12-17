@@ -6,6 +6,7 @@ export async function loadCheckinConfig(): Promise<QQCheckinConfig> {
   const config = await qqbotAPI.checkinConfig()
   return {
     ...config,
+    reward_tiers: config.reward_tiers ?? [],
     eligibility: normalizeCheckinEligibility(config),
     counting_eligibility: copyCheckinEligibility(config.counting_eligibility),
     recharge_window_days: config.recharge_window_days || 30,
@@ -41,6 +42,7 @@ function saveConfigPatch(version: string | undefined, section: string, patch: Pa
 export function saveCheckinSettings(config: QQCheckinConfig): Promise<QQCheckinConfig> {
   return saveConfigPatch(config._sections?.checkin || config._version, 'checkin', {
     enabled: config.enabled,
+    reward_tiers: config.reward_tiers ?? [],
     eligibility: normalizeCheckinEligibility(config),
     counting_eligibility: copyCheckinEligibility(config.counting_eligibility),
     min_amount: config.min_amount,

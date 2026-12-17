@@ -246,10 +246,11 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsAnthropic(
 		}
 	}
 
-	scan := s.scanCCStream(c, resp, account, upstreamModel, "openai messages chat fallback", requestID, startTime, emitChunk)
+	scan := s.scanCCStream(c, resp, account, upstreamModel, APIProtocolAnthropic, startTime, emitChunk)
+	streamErr, clientDisconnected := s.ccStreamFailure(c, account, resp, &scan, clientDisconnected, "openai messages chat fallback", upstreamModel)
 	usage := scan.Usage
 
-	if scan.Err != nil {
+	if streamErr != nil {
 		// Broken upstream read: skip finalization so no synthetic message_stop
 		// masks the truncation, and surface the error to flag usage incomplete
 		// (mirrors forwardResponsesViaRawChatCompletions).
@@ -269,7 +270,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsAnthropic(
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  scan.FirstTokenMs,
 			ClientDisconnect:              clientDisconnected,
-		}, fmt.Errorf("stream usage incomplete: %w", scan.Err)
+		}, streamErr
 	}
 
 	// Finalize: close open blocks + emit message_delta/message_stop.

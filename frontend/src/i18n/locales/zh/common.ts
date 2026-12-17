@@ -185,6 +185,7 @@ export default {
     }
   },
   "nav": {
+    activityManagement: '活动管理',
     "sections": {
       "workspace": "工作台",
       "access": "接入服务",

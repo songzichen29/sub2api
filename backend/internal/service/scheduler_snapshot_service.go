@@ -368,6 +368,10 @@ func (s *SchedulerSnapshotService) hydrateSelectedAccount(ctx context.Context, g
 }
 
 func (s *SchedulerSnapshotService) GetAccount(ctx context.Context, accountID int64) (*Account, error) {
+	return s.getAccountSnapshot(ctx, accountID)
+}
+
+func (s *SchedulerSnapshotService) getAccountSnapshot(ctx context.Context, accountID int64) (*Account, error) {
 	if accountID <= 0 {
 		return nil, nil
 	}

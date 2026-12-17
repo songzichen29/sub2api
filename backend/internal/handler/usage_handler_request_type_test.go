@@ -28,6 +28,10 @@ type userUsageRepoCapture struct {
 	groupStats   []usagestats.GroupStat
 }
 
+func (s *userUsageRepoCapture) GetByID(_ context.Context, id int64) (*service.UsageLog, error) {
+	return &s.listRows[0], nil
+}
+
 func (s *userUsageRepoCapture) ListWithFilters(ctx context.Context, params pagination.PaginationParams, filters usagestats.UsageLogFilters) ([]service.UsageLog, *pagination.PaginationResult, error) {
 	s.listParams = params
 	s.listFilters = filters
@@ -78,16 +82,32 @@ func (s *userUsageRepoCapture) GetGroupStatsWithFilters(ctx context.Context, sta
 	return s.groupStats, nil
 }
 
+type userUsageKeyCapture struct {
+	service.CustomerUsageRepository
+	repo *userUsageRepoCapture
+}
+
+func (s userUsageKeyCapture) Key(_ context.Context, uid, keyID int64) (*service.CustomerUsageKey, error) {
+	for _, row := range s.repo.listRows {
+		if row.UserID == uid && row.APIKeyID == keyID {
+			return &service.CustomerUsageKey{ID: keyID, Name: "usage test key"}, nil
+		}
+	}
+	return nil, service.ErrAPIKeyNotFound
+}
+
 func newUserUsageRequestTypeTestRouter(repo *userUsageRepoCapture) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	usageSvc := service.NewUsageService(repo, nil, nil, nil)
 	handler := NewUsageHandler(usageSvc, nil, nil, nil, nil)
+	handler.billing = userUsageKeyCapture{repo: repo}
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		c.Set(string(middleware2.ContextKeyUser), middleware2.AuthSubject{UserID: 42})
 		c.Next()
 	})
 	router.GET("/usage", handler.List)
+	router.GET("/usage/:id", handler.GetByID)
 	router.GET("/usage/stats", handler.Stats)
 	router.GET("/usage/dashboard/models", handler.DashboardModels)
 	router.GET("/usage/dashboard/snapshot-v2", handler.DashboardSnapshotV2)
@@ -249,13 +269,14 @@ func TestUserUsageListKeepsUserBillingAndIPWithoutAdminCostFields(t *testing.T) 
 			UpstreamModel:         &upstreamModel,
 			BillingTier:           &billingTier,
 			ChannelID:             &channelID,
+			ChannelTagID:          &channelID,
 			AccountRateMultiplier: &accountRateMultiplier,
 			AccountStatsCost:      &accountStatsCost,
 		}},
 	}
 	router := newUserUsageRequestTypeTestRouter(repo)
 
-	req := httptest.NewRequest(http.MethodGet, "/usage", nil)
+	req := httptest.NewRequest(http.MethodGet, "/usage?channel_tag_id=99", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
@@ -278,7 +299,20 @@ func TestUserUsageListKeepsUserBillingAndIPWithoutAdminCostFields(t *testing.T) 
 	require.NotContains(t, body, "upstream_model_mismatch")
 	require.Contains(t, body, `"billing_tier":"internal-tier"`)
 	require.NotContains(t, body, "channel_id")
+	require.NotContains(t, body, "channel_tag")
+	require.NotContains(t, body, "account_id")
+	require.Nil(t, repo.listFilters.ChannelTagID)
+	require.False(t, repo.listFilters.IncludeChannelTag)
 	require.NotContains(t, body, `"account":`)
+	single := httptest.NewRecorder()
+	router.ServeHTTP(single, httptest.NewRequest(http.MethodGet, "/usage/1?channel_tag_id=99", nil))
+	require.Equal(t, http.StatusOK, single.Code)
+	require.Contains(t, single.Body.String(), "req_user_billing")
+	require.Contains(t, single.Body.String(), "usage test key")
+	for _, field := range []string{"account_id", "channel_tag", "channel_id", "account_rate_multiplier", "account_stats_cost"} {
+		require.NotContains(t, single.Body.String(), field)
+	}
+
 }
 
 func TestUserUsageStatsUsesScopedFilters(t *testing.T) {
@@ -298,11 +332,12 @@ func TestUserUsageStatsUsesScopedFilters(t *testing.T) {
 	}
 	router := newUserUsageRequestTypeTestRouter(repo)
 
-	req := httptest.NewRequest(http.MethodGet, "/usage/stats?group_id=9&request_type=sync&billing_mode=token&start_date=2026-03-01&end_date=2026-03-02", nil)
+	req := httptest.NewRequest(http.MethodGet, "/usage/stats?channel_tag_id=8&group_id=9&request_type=sync&billing_mode=token&start_date=2026-03-01&end_date=2026-03-02", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code)
+	require.Nil(t, repo.statsFilters.ChannelTagID)
 	require.Equal(t, int64(42), repo.statsFilters.UserID)
 	require.Equal(t, int64(9), repo.statsFilters.GroupID)
 	require.Equal(t, usagestats.ModelSourceRequested, repo.statsFilters.ModelFilterSource)

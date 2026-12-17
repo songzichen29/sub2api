@@ -206,6 +206,7 @@ export interface QQCheckinEligibility {
   groups: { operator: QQCheckinOperator; conditions: QQCheckinCondition[] }[]
 }
 export interface QQCheckinConfig {
+  reward_tiers?: { min_amount: number; max_amount: number; eligibility: QQCheckinEligibility }[]
   eligibility?: QQCheckinEligibility
   counting_eligibility?: QQCheckinEligibility
   _sections?: Record<string, string>

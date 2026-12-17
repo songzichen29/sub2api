@@ -59,7 +59,7 @@ func expectNoCheckinBonus(m sqlmock.Sqlmock, date string) {
 }
 
 func expectCheckinProgress(m sqlmock.Sqlmock, count int) {
-	m.ExpectQuery("WITH dates AS").WillReturnRows(sqlmock.NewRows([]string{"total", "streak"}).AddRow(count, count))
+	m.ExpectQuery("WITH attendance AS").WillReturnRows(sqlmock.NewRows([]string{"total", "streak"}).AddRow(count, count))
 }
 
 func TestWebsiteCheckinSettlementBothDialects(t *testing.T) {
@@ -76,9 +76,10 @@ func TestWebsiteCheckinSettlementBothDialects(t *testing.T) {
 				cfg := CheckinConfig{Enabled: true, MinAmount: amount, MaxAmount: amount, Growth: GrowthConfig{Tasks: []GrowthTask{{ID: "binding", Name: "绑定 QQ", Kind: "binding", Target: 1, Enabled: true, Chances: 99}}}}
 				expectCheckinConfig(m, checkinConfigKey, cfg)
 				if mysql {
-					m.ExpectExec("INSERT INTO qqc_rewards").WithArgs("checkin:42:2026-11-07", int64(42), amount, checkinTestAt).WillReturnResult(sqlmock.NewResult(5, 1))
+					m.ExpectExec("INSERT INTO qqc_rewards").WithArgs("checkin:42:2026-11-07", int64(42), amount, checkinTestAt, true).WillReturnResult(sqlmock.NewResult(5, 1))
+					m.ExpectQuery("SELECT template_id,valid_days FROM qq_coupon_rules").WithArgs("checkin").WillReturnError(sql.ErrNoRows)
 				} else {
-					m.ExpectQuery("INSERT INTO qqc_rewards").WithArgs("checkin:42:2026-11-07", int64(42), amount, checkinTestAt).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(5))
+					m.ExpectQuery("INSERT INTO qqc_rewards").WithArgs("checkin:42:2026-11-07", int64(42), amount, checkinTestAt, true).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(5))
 				}
 				if amount > 0 {
 					m.ExpectExec("UPDATE users SET balance").WithArgs(amount, int64(42)).WillReturnResult(sqlmock.NewResult(0, 1))

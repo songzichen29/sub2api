@@ -195,6 +195,9 @@ func TestWebLotteryUsesDailyTokenBonusAndLeavesGuaranteeIndependent(t *testing.T
 				mock.ExpectQuery("INSERT INTO qqc_lottery_draws").WithArgs(args...).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
 			}
 			mock.ExpectExec("INSERT INTO qqc_rewards").WillReturnResult(sqlmock.NewResult(8, 1))
+			if mysql {
+				expectLotteryCouponRule(mock)
+			}
 			mock.ExpectExec("UPDATE users SET balance").WithArgs(amount, int64(42)).WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectExec("INSERT INTO redeem_codes").WillReturnResult(sqlmock.NewResult(9, 1))
 			mock.ExpectCommit()

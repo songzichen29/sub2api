@@ -64,6 +64,7 @@ vi.mock('vue-i18n', async () => {
 import EditAccountModal from '../EditAccountModal.vue'
 import AccountTagsInput from '../AccountTagsInput.vue'
 import AccountAPIKeyEditor from '../AccountAPIKeyEditor.vue'
+import ChannelTagPicker from '@/components/admin/account/ChannelTagPicker.vue'
 
 const BaseDialogStub = defineComponent({
   name: 'BaseDialog',
@@ -362,6 +363,28 @@ describe('EditAccountModal', () => {
     await form.trigger('submit.prevent')
     await flushPromises()
     expect(updateAccountMock.mock.calls[2][1].credentials).not.toHaveProperty('pool_mode_retry_status_codes')
+  })
+
+  it.each([
+    { parent: null, clear: true, expected: 0 },
+    { parent: null, clear: false, expected: undefined },
+    { parent: 42, clear: true, expected: undefined }
+  ])('only sends explicit non-shadow channel tag changes ($parent, $clear)', async ({ parent, clear, expected }) => {
+    const account = { ...buildAccount(), channel_tag_id: 2, parent_account_id: parent }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    await wrapper.setProps({ channelTags: [{ id: 2, name: 'Site A', color: '#123456', archived: false, account_count: 1 }] })
+    const picker = wrapper.getComponent(ChannelTagPicker)
+    expect(picker.props('modelValue')).toBe(2)
+    expect(picker.props('inherited')).toBe(parent !== null)
+    if (clear) picker.vm.$emit('update:modelValue', 0)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const payload = updateAccountMock.mock.calls[0][1]
+    if (expected === undefined) expect(payload).not.toHaveProperty('channel_tag_id')
+    else expect(payload.channel_tag_id).toBe(expected)
+    wrapper.unmount()
   })
 
   it('preserves saved keys and submits only explicit per-key changes with the original revision', async () => {
@@ -1916,6 +1939,60 @@ describe('EditAccountModal', () => {
     expect(updateAccountMock).toHaveBeenCalledTimes(1)
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('codex_image_generation_explicit_tool_policy')
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('codex_image_generation_bridge')
+  })
+
+  it('hydrates and submits Codex video_read bridge modes for direct OpenAI OAuth accounts', async () => {
+    const account = buildAccount()
+    account.type = 'oauth'
+    account.extra = {
+      codex_video_read_bridge_enabled: true,
+      openai: { codex_video_read_bridge: false, keep_me: 'ok' }
+    }
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockReset()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockResolvedValue(account)
+
+    const wrapper = mountModal(account)
+    expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadBridge')
+    expect(wrapper.text()).toContain('admin.accounts.openai.codexVideoReadBridgeBadgeEnabled')
+
+    await wrapper.get('button[data-testid="codex-video-read-bridge-disabled"]').trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.codex_video_read_bridge).toBe(false)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('codex_video_read_bridge_enabled')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.openai).toEqual({ keep_me: 'ok' })
+
+    updateAccountMock.mockClear()
+    await wrapper.get('button[data-testid="codex-video-read-bridge-enabled"]').trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.codex_video_read_bridge).toBe(true)
+
+    updateAccountMock.mockClear()
+    await wrapper.get('button[data-testid="codex-video-read-bridge-inherit"]').trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('codex_video_read_bridge')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('codex_video_read_bridge_enabled')
+  })
+
+  it('hides Codex video_read bridge control for setup-token, apikey, and spark shadow accounts', () => {
+    const setupTokenWrapper = mountModal(buildOpenAISetupTokenAccount())
+    expect(setupTokenWrapper.find('[data-testid="codex-video-read-bridge-enabled"]').exists()).toBe(false)
+    setupTokenWrapper.unmount()
+
+    const apiKeyAccount = buildAccount()
+    apiKeyAccount.type = 'apikey'
+    const apiKeyWrapper = mountModal(apiKeyAccount)
+    expect(apiKeyWrapper.find('[data-testid="codex-video-read-bridge-enabled"]').exists()).toBe(false)
+    apiKeyWrapper.unmount()
+
+    const shadowAccount = buildAccount()
+    shadowAccount.parent_account_id = 99
+    const shadowWrapper = mountModal(shadowAccount)
+    expect(shadowWrapper.find('[data-testid="codex-video-read-bridge-enabled"]').exists()).toBe(false)
+    shadowWrapper.unmount()
   })
 
   it('setup-token account can select and submit OAuth WS mode', async () => {

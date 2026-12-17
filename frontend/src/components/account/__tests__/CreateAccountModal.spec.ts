@@ -86,6 +86,7 @@ vi.mock('vue-i18n', async () => {
 })
 
 import CreateAccountModal from '../CreateAccountModal.vue'
+import ChannelTagPicker from '@/components/admin/account/ChannelTagPicker.vue'
 
 const BaseDialogStub = defineComponent({
   name: 'BaseDialog',
@@ -358,6 +359,22 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await flushPromises()
     expect(createAccountMock.mock.calls[0]?.[0]?.tags).toEqual(['vip'])
+  })
+
+  it('sends a chosen channel tag independently of account name, notes and credentials', async () => {
+    const wrapper = mountModal()
+    await wrapper.setProps({ channelTags: [{ id: 2, name: 'Site A', color: '#123456', archived: false, account_count: 0 }] })
+    await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'API Key')
+    wrapper.getComponent(ChannelTagPicker).vm.$emit('update:modelValue', 2)
+    await wrapper.get('[data-tour="account-form-name"]').setValue('account')
+    await wrapper.get('form input[type="password"]').setValue('test-key')
+    await wrapper.get('#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const payload = createAccountMock.mock.calls[0]?.[0]
+    expect(payload).toMatchObject({ channel_tag_id: 2, name: 'account' })
+    expect(payload.credentials).not.toHaveProperty('channel_tag_id')
+    wrapper.unmount()
   })
 
   it('fills the name and notes from the unsaved API key and its adaptive Chat URL', async () => {
@@ -668,6 +685,33 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await flushPromises()
 
     expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_request_compression).toBe(true)
+  })
+
+  it('shows and submits Codex video_read bridge override only for OpenAI OAuth accounts', async () => {
+    const untouched = await openCodexImportStep()
+    await untouched.get('[data-testid="import-codex-session"]').trigger('click')
+    await flushPromises()
+    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('codex_video_read_bridge')
+    untouched.unmount()
+
+    importCodexSessionMock.mockClear()
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    expect(wrapper.find('[data-testid="create-codex-video-read-bridge-select"]').exists()).toBe(true)
+
+    await wrapper.findComponent('[data-testid="create-codex-video-read-bridge-select"]').vm.$emit('update:modelValue', 'enabled')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('Codex Video OAuth')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await wrapper.get('[data-testid="import-codex-session"]').trigger('click')
+    await flushPromises()
+    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_video_read_bridge).toBe(true)
+    wrapper.unmount()
+
+    const apiKeyWrapper = mountModal()
+    await selectButtonByText(apiKeyWrapper, 'OpenAI')
+    await selectButtonByText(apiKeyWrapper, 'API Key')
+    expect(apiKeyWrapper.find('[data-testid="create-codex-video-read-bridge-select"]').exists()).toBe(false)
+    apiKeyWrapper.unmount()
   })
 
   it('enables upstream billing probes by default for new OpenAI API key accounts', async () => {

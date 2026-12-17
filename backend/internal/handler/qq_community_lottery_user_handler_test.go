@@ -31,6 +31,8 @@ func TestUserLotterySpinUsesOnlyAuthenticatedIdentity(t *testing.T) {
 	defer db.Close()
 	h := NewQQCommunityHandler(qqcommunity.New(db, nil, false, nil))
 	m.ExpectBegin()
+	m.ExpectExec("SELECT pg_advisory").WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectQuery("SELECT value FROM settings").WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow("{}"))
 	for i := 0; i < 3; i++ {
 		m.ExpectExec("SELECT pg_advisory").WillReturnResult(sqlmock.NewResult(0, 1))
 	}

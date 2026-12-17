@@ -30,6 +30,12 @@ func RegisterUserRoutes(
 		{
 			user.GET("/qq-bot", h.QQBot.BindingStatus)
 			if h.QQBot.Community != nil {
+				activities := authenticated.Group("/activities", panelRateLimiter.Heavy())
+				activities.GET("", h.QQBot.Community.SiteActivities)
+				activities.GET("/rankings", h.QQBot.Community.SiteRankings)
+				activities.POST("/checkin", h.QQBot.Community.ClaimUserCheckin)
+				activities.POST("/claim", h.QQBot.Community.ClaimSiteRewards)
+				activities.POST("/lottery", h.QQBot.Community.SiteLottery)
 				user.GET("/account/activity", h.QQBot.Community.AccountActivity)
 				user.GET("/checkin", panelRateLimiter.Heavy(), h.QQBot.Community.UserCheckin)
 				user.POST("/checkin", panelRateLimiter.Heavy(), h.QQBot.Community.ClaimUserCheckin)

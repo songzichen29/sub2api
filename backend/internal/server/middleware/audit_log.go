@@ -111,6 +111,17 @@ func truncateAuditExtraString(value string, limit int) string {
 
 // auditSensitiveReads 需要审计的敏感 GET 读取（method+FullPath → 动作名）。
 var auditSensitiveReads = map[string]string{
+	"GET /api/v1/admin/qqbot/activity-preview":       "admin.activities.preview.read",
+	"GET /api/v1/admin/qqbot/records/:kind":          "admin.qqbot.activities.records.read",
+	"GET /api/v1/admin/qqbot/lottery/draws":          "admin.qqbot.lottery.draws.read",
+	"GET /api/v1/admin/qqbot/lottery/users/:user_id": "admin.qqbot.lottery.chances.read",
+	"GET /api/v1/admin/qqbot/bindings":               "admin.qqbot.bindings.read",
+	"GET /api/v1/admin/qqbot/reward-codes":           "admin.qqbot.reward_codes.read",
+	"GET /api/v1/admin/activities/overview":          "admin.activities.overview.read",
+	"GET /api/v1/admin/qqbot/activity-stats":         "admin.activities.reports.read",
+	"GET /api/v1/admin/qqbot/activity-stats/export":  "admin.activities.reports.export",
+	"GET /api/v1/admin/qqbot/reward-report":          "admin.activities.rewards.read",
+
 	"GET /api/v1/admin/accounts/data":             "admin.accounts.export",
 	"GET /api/v1/admin/proxies/data":              "admin.proxies.export",
 	"GET /api/v1/admin/redeem-codes/export":       "admin.redeem_codes.export",

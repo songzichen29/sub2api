@@ -91,7 +91,7 @@ func rankingTitle(kind string) string {
 func (s *Service) todayRankings(ctx context.Context, c Config, now time.Time) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cfg, err := loadRankingConfig(ctx, s.db, c.AppID)
+	cfg, err := loadRankingConfig(ctx, s.db)
 	if err != nil {
 		return "", err
 	}
@@ -159,23 +159,16 @@ func (s *Service) startRankingMonitor(ctx context.Context) {
 }
 
 func (s *Service) settleDueRankings(ctx context.Context, now time.Time) error {
-	c, err := s.Config(ctx)
-	if err != nil {
-		return err
-	}
-	if !c.Enabled || c.AppID == "" {
-		return nil
-	}
-	cfg, err := loadRankingConfig(ctx, s.db, c.AppID)
+	cfg, err := loadRankingConfig(ctx, s.db)
 	if err != nil || cfg.SettlementStart == "" {
 		return err
 	}
 	// Allow ten minutes for asynchronous usage records to finish arriving.
 	cutoff := beijingDayStart(now.Add(-10*time.Minute)).AddDate(0, 0, -1)
 	rows, err := s.db.QueryContext(ctx, `SELECT d::date::text FROM generate_series(
- $3::date::timestamp,$2::date::timestamp,INTERVAL '1 day') d
- WHERE NOT EXISTS(SELECT 1 FROM qqc_ranking_settlements s WHERE s.app_id=$1 AND s.ranking_day=d::date)
- ORDER BY d LIMIT 7`, c.AppID, cutoff.Format("2006-01-02"), cfg.SettlementStart)
+ $2::date::timestamp,$1::date::timestamp,INTERVAL '1 day') d
+ WHERE NOT EXISTS(SELECT 1 FROM qqc_ranking_settlements s WHERE s.ranking_day=d::date)
+ ORDER BY d LIMIT 7`, cutoff.Format("2006-01-02"), cfg.SettlementStart)
 	if err != nil {
 		return err
 	}
@@ -194,7 +187,7 @@ func (s *Service) settleDueRankings(ctx context.Context, now time.Time) error {
 		return err
 	}
 	for _, date := range dates {
-		if err = s.settleRankingDay(ctx, c.AppID, date, now); err != nil {
+		if err = s.settleRankingDay(ctx, date, now); err != nil {
 			return err
 		}
 	}
@@ -202,7 +195,7 @@ func (s *Service) settleDueRankings(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-func (s *Service) settleRankingDay(ctx context.Context, appID, date string, now time.Time) error {
+func (s *Service) settleRankingDay(ctx context.Context, date string, now time.Time) error {
 	start, err := time.ParseInLocation("2006-01-02", date, time.FixedZone("Asia/Shanghai", 8*3600))
 	if err != nil {
 		return err
@@ -219,17 +212,20 @@ func (s *Service) settleRankingDay(ctx context.Context, appID, date string, now 
 	if err != nil {
 		return err
 	}
-	if !c.Enabled || c.AppID != appID {
-		return nil
-	}
+	appID := c.AppID
 	// Keep binding metadata stable and use the same lock order as other grants.
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,272))`, appID); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,288))`, appID); err != nil {
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, rankingConfigLock); err != nil {
 		return err
 	}
-	cfg, err := rankingRulesForDay(ctx, tx, appID, date)
+	// 先重新检查所有历史机器人：并发结算或更换 AppID 不能重复发奖。
+	var settled bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM qqc_ranking_settlements WHERE ranking_day=$1::date)`, date).Scan(&settled); err != nil || settled {
+		return err
+	}
+	cfg, err := rankingRulesForDay(ctx, tx, date)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -284,7 +280,7 @@ func (s *Service) settleRankingDay(ctx context.Context, appID, date string, now 
 		if err != nil {
 			return err
 		}
-		key := fmt.Sprintf("qq-ranking:%s:%s:%s:%d", appID, date, entry.Kind, uid)
+		key := fmt.Sprintf("site-ranking:%s:%s:%d", date, entry.Kind, uid)
 		if err = reward.validate(); err != nil {
 			return err
 		}
@@ -301,6 +297,9 @@ func (s *Service) settleRankingDay(ctx context.Context, appID, date string, now 
 		if err != nil {
 			return err
 		}
+		if count == 0 {
+			continue
+		}
 		job, jobErr := rankingRewardJob(ctx, tx, appID, uid)
 		if jobErr != nil {
 			return jobErr
@@ -313,8 +312,10 @@ func (s *Service) settleRankingDay(ctx context.Context, appID, date string, now 
 			if err = issueRewardCoupon(ctx, tx, uid, "ranking", key, now); err != nil {
 				return err
 			}
-			if err = enqueueRankingRewardNotification(ctx, tx, c, job, key, date, entry.Kind, entry.Rank, reward); err != nil {
-				return err
+			if c.Enabled {
+				if err = enqueueRankingRewardNotification(ctx, tx, c, job, key, date, entry.Kind, entry.Rank, reward); err != nil {
+					return err
+				}
 			}
 		}
 		if granted && reward.Type == "balance" {

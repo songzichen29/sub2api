@@ -67,6 +67,11 @@ func RegisterAdminRoutes(
 		bot.GET("/checkin", h.QQBot.Community.GetCheckinConfig)
 		bot.PUT("/checkin", h.QQBot.Community.SaveCheckinConfig)
 		bot.GET("/invite", h.QQBot.Community.GetInviteConfig)
+		bot.PUT("/invite", h.QQBot.Community.SaveInviteConfig)
+		bot.GET("/rankings", h.QQBot.Community.GetRankingConfig)
+		bot.PUT("/rankings", h.QQBot.Community.SaveRankingConfig)
+		admin.GET("/activities/overview", h.QQBot.Community.SiteActivityOverview)
+		admin.PUT("/activities/budget", h.QQBot.Community.SaveActivityBudget)
 		bot.GET("/transfer", h.QQBot.Community.GetTransferConfig)
 		bot.GET("/transfers", h.QQBot.Community.TransferHistory)
 		bot.PUT("/transfer", h.QQBot.Community.SaveTransferConfig)
@@ -461,6 +466,12 @@ func registerGroupRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 }
 
 func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAuth middleware.StepUpAuthMiddleware) {
+	tags := admin.Group("/channel-tags")
+	tags.GET("", h.Admin.Account.ListChannelTags)
+	tags.POST("", h.Admin.Account.SaveChannelTag)
+	tags.PUT("/:id", h.Admin.Account.SaveChannelTag)
+	tags.POST("/assign", h.Admin.Account.AssignChannelTag)
+
 	accounts := admin.Group("/accounts")
 	{
 		accounts.GET("", h.Admin.Account.List)
@@ -831,6 +842,10 @@ func registerUsageRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	{
 		usage.GET("", h.Admin.Usage.List)
 		usage.GET("/stats", h.Admin.Usage.Stats)
+		usage.GET("/channel-tags", h.Admin.Usage.ChannelTagDistribution)
+		usage.GET("/channel-tag-backfills", h.Admin.Usage.ListChannelTagBackfills)
+		usage.POST("/channel-tag-backfills", h.Admin.Usage.BackfillChannelTags)
+		usage.POST("/channel-tag-backfills/:id/revoke", h.Admin.Usage.RevokeChannelTagBackfill)
 		usage.GET("/search-users", h.Admin.Usage.SearchUsers)
 		usage.GET("/search-api-keys", h.Admin.Usage.SearchAPIKeys)
 		usage.GET("/cleanup-tasks", h.Admin.Usage.ListCleanupTasks)

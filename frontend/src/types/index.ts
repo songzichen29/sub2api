@@ -1353,6 +1353,7 @@ export interface GrokModelDiagnostics {
 }
 
 export interface Account {
+  channel_tag_id?: number
   id: number
   name: string
   notes?: string | null
@@ -1785,6 +1786,7 @@ export interface OpenAIResponsesState {
 }
 
 export interface CreateAccountRequest {
+  channel_tag_id?: number
   name: string
   notes?: string | null
   tags?: string[]
@@ -1808,6 +1810,7 @@ export interface CreateAccountRequest {
 
 export interface UpdateAccountRequest {
   api_key_update?: AccountAPIKeyUpdate
+  channel_tag_id?: number
   name?: string
   notes?: string | null
   tags?: string[]
@@ -1954,6 +1957,7 @@ export interface AdminDataImportResult {
 }
 
 export interface CodexSessionImportRequest {
+  channel_tag_id?: number
   content?: string
   contents?: string[]
   name?: string
@@ -1975,6 +1979,7 @@ export interface CodexSessionImportRequest {
 }
 
 export interface OpenAICodexPATCreateRequest {
+  channel_tag_id?: number
   access_token: string
   name?: string
   notes?: string | null
@@ -2029,7 +2034,6 @@ export interface UsageLog {
   id: number
   user_id: number
   api_key_id: number
-  account_id: number | null
   request_id: string
   model: string
   /** Final response model; only present for user rows when the channel enables expose_response_model. */
@@ -2106,6 +2110,9 @@ export interface UsageLogAccountSummary {
 }
 
 export interface AdminUsageLog extends UsageLog {
+  account_id?: number | null
+  // 请求发生时的渠道标签，0 表示未标记。仅管理端返回。
+  channel_tag_id?: number
   upstream_model?: string | null
   upstream_reasoning_effort?: string | null
   upstream_response_model?: string | null

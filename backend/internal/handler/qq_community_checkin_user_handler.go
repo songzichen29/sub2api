@@ -48,7 +48,7 @@ func (h *QQCommunityHandler) ClaimUserCheckin(c *gin.Context) {
 
 func checkinError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, qqcommunity.ErrCheckinDay), errors.Is(err, qqcommunity.ErrCheckinMonth), errors.Is(err, qqcommunity.ErrCheckinClosed), errors.Is(err, qqcommunity.ErrCheckinAccount), errors.Is(err, qqcommunity.ErrCheckinEligibility):
+	case errors.Is(err, qqcommunity.ErrRewardBudget), errors.Is(err, qqcommunity.ErrCheckinDay), errors.Is(err, qqcommunity.ErrCheckinMonth), errors.Is(err, qqcommunity.ErrCheckinClosed), errors.Is(err, qqcommunity.ErrCheckinAccount), errors.Is(err, qqcommunity.ErrCheckinEligibility):
 		response.BadRequest(c, err.Error())
 	default:
 		response.InternalError(c, "签到信息暂未确认，请稍后重试；同一账号每日只会发放一次")

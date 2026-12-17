@@ -1,7 +1,7 @@
 <template>
   <fieldset class="min-w-0 space-y-4 rounded-xl border p-4 dark:border-dark-700" :disabled="disabled" :data-testid="counting ? 'checkin-counting-eligibility' : 'checkin-eligibility'">
-    <legend class="px-1 font-semibold">{{ t(counting ? 'qqbot.countingEligibility.title' : 'qqbot.eligibility.title') }}</legend>
-    <p class="text-sm text-gray-500">{{ t(counting ? 'qqbot.countingEligibility.help' : 'qqbot.eligibility.help') }}</p>
+    <legend class="px-1 font-semibold">{{ tier ? t('activities.tierConditions') : t(counting ? 'qqbot.countingEligibility.title' : 'qqbot.eligibility.title') }}</legend>
+    <p v-if="!tier" class="text-sm text-gray-500">{{ t(counting ? 'qqbot.countingEligibility.help' : 'qqbot.eligibility.help') }}</p>
     <label v-if="rules.groups.length > 1" class="block space-y-1">
       {{ t('qqbot.eligibility.betweenGroups') }}
       <select v-model="rules.operator" class="input" :data-testid="testPrefix + '-operator'">
@@ -43,7 +43,7 @@
       </div>
       <button type="button" class="btn btn-secondary" :disabled="conditionCount >= maxEligibilityConditions" :data-testid="`${testPrefix}-add-condition-${groupIndex}`" @click="group.conditions.push(newCheckinCondition())">{{ t('qqbot.eligibility.addCondition') }}</button>
     </article>
-    <p v-if="!rules.groups.length" class="rounded-lg border border-dashed p-4 text-sm text-gray-500 dark:border-dark-700">{{ t(counting ? 'qqbot.countingEligibility.empty' : 'qqbot.eligibility.empty') }}</p>
+    <p v-if="!tier && !rules.groups.length" class="rounded-lg border border-dashed p-4 text-sm text-gray-500 dark:border-dark-700">{{ t(counting ? 'qqbot.countingEligibility.empty' : 'qqbot.eligibility.empty') }}</p>
     <button type="button" class="btn btn-secondary" :disabled="rules.groups.length >= maxEligibilityGroups || conditionCount >= maxEligibilityConditions" :data-testid="testPrefix + '-add-group'" @click="rules.groups.push({ operator: 'and', conditions: [newCheckinCondition()] })">{{ t('qqbot.eligibility.addGroup') }}</button>
     <div v-if="rules.groups.length" class="rounded-lg bg-primary-50 p-3 text-sm dark:bg-primary-950" :data-testid="testPrefix + '-summary'">
       <p class="mb-1 font-medium">{{ t('qqbot.eligibility.preview') }}</p>
@@ -59,7 +59,7 @@ import { useI18n } from 'vue-i18n'
 import type { QQCheckinCondition, QQCheckinConditionKind, QQCheckinEligibility, QQCheckinOperator } from '@/api/qqcommunity'
 import { checkinConditionKinds, conditionLimit, isAmountDayCondition, isMoneyCondition, isRollingUsageCondition, rollingUsageKinds, maxEligibilityConditions, maxEligibilityGroups, newCheckinCondition } from './checkinEligibility'
 
-const props = defineProps<{ disabled?: boolean; counting?: boolean }>()
+const props = defineProps<{ disabled?: boolean; counting?: boolean; tier?: boolean }>()
 const testPrefix = computed(() => props.counting ? 'counting-eligibility' : 'eligibility')
 const rules = defineModel<QQCheckinEligibility>({ required: true })
 const { t } = useI18n()

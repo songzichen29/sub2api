@@ -323,10 +323,19 @@ func (r *CheckinEligibilityRules) check(ctx context.Context, db queryRower, uid 
 	if r == nil || len(r.Groups) == 0 {
 		return true, nil, nil
 	}
+	p, err := loadCheckinEligibilityProgress(ctx, db, uid, at, lockSources, r.Groups)
+	if err != nil {
+		return false, nil, err
+	}
+	eligible, details := r.evaluate(p)
+	return eligible, details, nil
+}
+
+func loadCheckinEligibilityProgress(ctx context.Context, db queryRower, uid int64, at time.Time, lockSources bool, groups []CheckinEligibilityGroup) (checkinEligibilityProgress, error) {
 	tasks := []GrowthTask{}
 	recent := map[int]decimal.Decimal{}
 	needsUsage24h := false
-	for _, group := range r.Groups {
+	for _, group := range groups {
 		for _, condition := range group.Conditions {
 			if checkinUsageBaseKind(condition.Kind) != condition.Kind {
 				needsUsage24h = true
@@ -339,7 +348,7 @@ func (r *CheckinEligibilityRules) check(ctx context.Context, db queryRower, uid 
 				cutoff := at.Add(-time.Duration(condition.WindowDays) * 24 * time.Hour)
 				amount, err := rechargeSum(ctx, db, uid, &cutoff, lockSources)
 				if err != nil {
-					return false, nil, err
+					return checkinEligibilityProgress{}, err
 				}
 				recent[condition.WindowDays] = amount
 			} else {
@@ -349,7 +358,7 @@ func (r *CheckinEligibilityRules) check(ctx context.Context, db queryRower, uid 
 	}
 	progress, err := loadRuleProgress(ctx, db, uid, tasks, nil, at, lockSources)
 	if err != nil {
-		return false, nil, err
+		return checkinEligibilityProgress{}, err
 	}
 	p := checkinEligibilityProgress{lifetime: progress, recentRecharge: recent}
 	if needsUsage24h {
@@ -360,9 +369,8 @@ func (r *CheckinEligibilityRules) check(ctx context.Context, db queryRower, uid 
  COALESCE(SUM(actual_cost),0)
  FROM usage_logs WHERE user_id=$1 AND created_at >= $2 AND created_at <= $3`, uid, at.Add(-24*time.Hour), at).Scan(&p.usage24h.usage, &p.usage24h.tokens, &p.usage24h.spent)
 		if err != nil {
-			return false, nil, err
+			return checkinEligibilityProgress{}, err
 		}
 	}
-	eligible, details := r.evaluate(p)
-	return eligible, details, nil
+	return p, nil
 }

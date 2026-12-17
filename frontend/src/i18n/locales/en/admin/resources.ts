@@ -496,6 +496,26 @@ export default {
     "failedToLoadUsages": "Failed to load usage records"
   },
   "usage": {
+    channelTags: {
+      title: 'Channel tag distribution',
+      label: 'Channel tag',
+      all: 'All channel tags',
+      untagged: 'Untagged',
+      archived: '{name} (archived)',
+      other: 'Other',
+      activeAccounts: 'Active accounts',
+      userCost: 'User spending',
+      accountCost: 'Account cost',
+      share: 'Share',
+      details: 'Details',
+      back: 'Back to channel tag distribution',
+      hint: 'Tags reflect the time of the request. Expand a row to see accounts. Account costs use local prices and multipliers.',
+      tokenParts: 'Input {input} · Output {output} · Cache {cache}',
+      errorsHint: 'Error requests ignore the channel tag filter. It still applies when you return to usage details.',
+      cleanupHint: 'Cleanup does not support channel tags. Select all channel tags first.',
+      failedToLoad: 'Failed to load channel tag distribution',
+      labelsUnavailable: 'Could not load channel tag names. Showing IDs instead.'
+    },
     "title": "Usage Records",
     "description": "View and manage all user usage records",
     "userFilter": "User",
