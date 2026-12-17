@@ -1210,16 +1210,8 @@ func (r *channelMonitorV2Repository) loadFacts(ctx context.Context, filter servi
 	bucketExpr := "MIN(m.bucket_start)"
 	group := "m.platform,m.group_id,g.name,m.model"
 	if byBucket {
-		if bucketSeconds > 0 {
-			bucketExpr = "m.bucket_start"
-			group = bucketExpr + "," + group
-		} else {
-			bucketExpr = channelMonitorV2BucketExpr("m.bucket_start", int(filter.Bucket.Seconds()))
-			args = append([]any{fmt.Sprintf("%d seconds", int(filter.Bucket.Seconds()))}, args...)
-			where = shiftSQLPlaceholders(where, 1)
-			bucketExpr = channelMonitorV2DateBinExpr("m.bucket_start")
-			group = bucketExpr + "," + group
-		}
+		bucketExpr = channelMonitorV2ReadBucket("m.bucket_start", filter.Bucket, bucketSeconds)
+		group = bucketExpr + "," + group
 	}
 	query := `SELECT ` + bucketExpr + `,m.platform,m.group_id,COALESCE(g.name,''),m.model,SUM(m.success_requests),SUM(m.error_requests),SUM(m.upstream_affected_requests),SUM(m.upstream_attempt_count),SUM(m.input_tokens),SUM(m.output_tokens),SUM(m.cache_creation_tokens),SUM(m.cache_read_tokens),SUM(m.ttft_sum_ms),SUM(m.ttft_count),SUM(m.duration_sum_ms),SUM(m.duration_count),SUM(m.tps_output_tokens),SUM(m.tps_generation_ms),SUM(m.tps_samples) FROM ` + channelMonitorV2MetricsTable(filter) + ` m LEFT JOIN ` + channelMonitorV2GroupsTable + ` g ON g.id=NULLIF(m.group_id,0) ` + where + ` GROUP BY ` + group
 	rows, err := r.db.QueryContext(ctx, query, args...)
@@ -1251,18 +1243,8 @@ func (r *channelMonitorV2Repository) loadHistograms(ctx context.Context, filter 
 	bucketExpr := "MIN(h.bucket_start)"
 	group := "h.platform,h.group_id,h.model,h.user_id,h.metric,h.upper_bound_ms"
 	if byBucket {
-		if bucketSeconds > 0 {
-			bucketExpr = "h.bucket_start"
-			group = bucketExpr + "," + group
-		} else {
-			bucketExpr = channelMonitorV2BucketExpr("h.bucket_start", int(filter.Bucket.Seconds()))
-			oldArgs := args
-			args = []any{fmt.Sprintf("%d seconds", int(filter.Bucket.Seconds()))}
-			args = append(args, oldArgs...)
-			where = shiftSQLPlaceholders(where, 1)
-			bucketExpr = channelMonitorV2DateBinExpr("h.bucket_start")
-			group = bucketExpr + "," + group
-		}
+		bucketExpr = channelMonitorV2ReadBucket("h.bucket_start", filter.Bucket, bucketSeconds)
+		group = bucketExpr + "," + group
 	}
 	rows, err := r.db.QueryContext(ctx, `SELECT `+bucketExpr+`,h.platform,h.group_id,h.model,h.user_id,h.metric,h.upper_bound_ms,SUM(h.sample_count) FROM `+channelMonitorV2HistogramTable(filter)+` h `+where+` GROUP BY `+group, args...)
 	if err != nil {
@@ -1584,11 +1566,12 @@ func sqlPlaceholders(count int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", count), ",")
 }
 
-func shiftSQLPlaceholders(query string, offset int) string {
-	for i := 64; i >= 1; i-- {
-		query = strings.ReplaceAll(query, fmt.Sprintf("$%d", i), fmt.Sprintf("$%d", i+offset))
+// 分钟表和固定汇总表已按对应粒度对齐，只有自定义时间窗需要重新分桶。
+func channelMonitorV2ReadBucket(column string, bucket time.Duration, rollupSeconds int) string {
+	if bucket == time.Minute || rollupSeconds > 0 {
+		return column
 	}
-	return query
+	return channelMonitorV2BucketExpr(column, int(bucket.Seconds()))
 }
 
 func channelMonitorV2BucketExpr(column string, seconds int) string {
@@ -1596,7 +1579,7 @@ func channelMonitorV2BucketExpr(column string, seconds int) string {
 		return column
 	}
 	return fmt.Sprintf(
-		"TIMESTAMPADD(SECOND, FLOOR(TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', %s) / %d) * %d, '1970-01-01 00:00:00')",
+		"TIMESTAMPADD(SECOND, FLOOR(TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', %s) / %d) * %d, CAST('1970-01-01 00:00:00' AS DATETIME))",
 		column, seconds, seconds,
 	)
 }
@@ -1736,15 +1719,8 @@ func (r *channelMonitorV2Repository) loadIgnoredErrorCounts(
 		return byBucket, 0, nil
 	}
 	where, args, bucketSeconds := channelMonitorV2WhereWithRollup(filter, cfg, "e")
-	bucketExpr := "e.bucket_start"
-	groupBy := "e.bucket_start, e.platform, e.model"
-	if filter.Bucket > 0 && bucketSeconds == 0 {
-		bucketExpr = channelMonitorV2BucketExpr("e.bucket_start", int(filter.Bucket.Seconds()))
-		args = append([]any{fmt.Sprintf("%d seconds", int(filter.Bucket.Seconds()))}, args...)
-		where = shiftSQLPlaceholders(where, 1)
-		bucketExpr = channelMonitorV2DateBinExpr("e.bucket_start")
-		groupBy = bucketExpr + ", e.platform, e.model"
-	}
+	bucketExpr := channelMonitorV2ReadBucket("e.bucket_start", filter.Bucket, bucketSeconds)
+	groupBy := bucketExpr + ", e.platform, e.model"
 	for _, category := range cfg.IgnoredErrorCategories {
 		args = append(args, category)
 	}
@@ -1835,15 +1811,8 @@ func (r *channelMonitorV2Repository) loadIgnoredErrorCountsByMatrixKey(
 		return byDimBucket, byDim, nil
 	}
 	where, args, bucketSeconds := channelMonitorV2WhereWithRollup(filter, cfg, "e")
-	bucketExpr := "e.bucket_start"
-	groupSQL := "e.bucket_start, e.platform, e.group_id, e.model"
-	if filter.Bucket > 0 && bucketSeconds == 0 {
-		bucketExpr = channelMonitorV2BucketExpr("e.bucket_start", int(filter.Bucket.Seconds()))
-		args = append([]any{fmt.Sprintf("%d seconds", int(filter.Bucket.Seconds()))}, args...)
-		where = shiftSQLPlaceholders(where, 1)
-		bucketExpr = channelMonitorV2DateBinExpr("e.bucket_start")
-		groupSQL = bucketExpr + ", e.platform, e.group_id, e.model"
-	}
+	bucketExpr := channelMonitorV2ReadBucket("e.bucket_start", filter.Bucket, bucketSeconds)
+	groupSQL := bucketExpr + ", e.platform, e.group_id, e.model"
 	for _, category := range cfg.IgnoredErrorCategories {
 		args = append(args, category)
 	}

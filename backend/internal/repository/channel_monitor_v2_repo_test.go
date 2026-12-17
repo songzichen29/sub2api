@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql/driver"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -134,6 +135,61 @@ func TestChannelMonitorV2WhereUsesConfiguredScopeAndEmptyFilterMeansAllConfigure
 	require.Contains(t, where, "m.platform IN (?)")
 	require.Contains(t, where, "m.group_id IN (?,?)")
 	require.Len(t, args, 5)
+}
+
+func TestChannelMonitorV2MySQLBucketQueries(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		bucket      time.Duration
+		tableSuffix string
+	}{
+		{"qq_health", time.Minute, "_1m"},
+		{"custom", 10 * time.Minute, "_1m"},
+		{"fixed", 5 * time.Minute, "_rollup"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = db.Close() })
+			repo := &channelMonitorV2Repository{db: db}
+			ctx := context.Background()
+			start := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+			filter := service.ChannelMonitorV2Filter{
+				Start: start, End: start.Add(time.Hour), Bucket: tc.bucket,
+				RestrictGroups: true, AllowedGroupIDs: []int64{7},
+			}
+			cfg := service.ChannelMonitorV2Config{
+				Platforms:              []service.ChannelMonitorV2PlatformConfig{{Platform: "openai", Enabled: true}},
+				IgnoredErrorCategories: []string{"client_error"},
+			}
+			args := []driver.Value{filter.Start, filter.End, "openai", int64(7)}
+			if tc.tableSuffix == "_rollup" {
+				args = append(args, int64(300))
+			}
+			expect := func(alias, table string, tail ...driver.Value) {
+				expr := alias + `\.bucket_start`
+				if tc.bucket == 10*time.Minute {
+					expr = `TIMESTAMPADD\(SECOND, FLOOR\(TIMESTAMPDIFF\(SECOND, .*?, ` + expr + `\) / 600\) \* 600, .*?\)`
+				}
+				pattern := `(?s)^SELECT ` + expr + `,.* FROM channel_monitor_v2_` + table + tc.tableSuffix + ` ` + alias + ` .* GROUP BY ` + expr + `,`
+				mock.ExpectQuery(pattern).WithArgs(slices.Concat(args, tail)...).
+					WillReturnRows(sqlmock.NewRows([]string{"bucket_start"}))
+			}
+			expect("m", "metrics")
+			expect("h", "latency_histograms", int64(0))
+			expect("e", "error_metrics", "client_error", int64(service.ChannelMonitorV2TaxonomyVersion))
+			expect("e", "error_metrics", "client_error", int64(service.ChannelMonitorV2TaxonomyVersion))
+			_, err = repo.loadFacts(ctx, filter, cfg, true)
+			require.NoError(t, err)
+			_, err = repo.loadHistograms(ctx, filter, cfg, 0, true)
+			require.NoError(t, err)
+			_, _, err = repo.loadIgnoredErrorCounts(ctx, filter, cfg)
+			require.NoError(t, err)
+			_, _, err = repo.loadIgnoredErrorCountsByMatrixKey(ctx, filter, cfg, service.ChannelMonitorV2GroupByPlatformGroup)
+			require.NoError(t, err)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestChannelMonitorV2WhereRejectsGroupFilterOutsideConfiguredScope(t *testing.T) {
